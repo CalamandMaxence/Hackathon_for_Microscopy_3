@@ -2,9 +2,9 @@
 
 ## Context
 Two coders, two laptops, one shared GitHub repo, and several Claude Code sessions per person. We need:
-(1) enough knowledge of both candidate subjects to pick one,
+(1) enough knowledge of subject 1.8 to plan the work,
 (2) a repo layout and set of CLAUDE.md rules that prevent merge conflicts and mix-ups,
-(3) one exploration notebook per subject.
+(3) an exploration notebook.
 Max downloads the datasets himself. The notebooks are written now and run once the data is in `data/`.
 
 ## What the data actually contains (read remotely from the Zenodo zip indexes)
@@ -13,16 +13,7 @@ Max downloads the datasets himself. The notebooks are written now and run once t
 - Placenta sCT (9.4 GB): `image/WL###.tif` ×20 (537 MB each), `segmentations/WL###_pred_###.tif` ×200, 2 GT files. Each volume fits in 15 GB of RAM if loaded one at a time.
 - FIB-SEM 2D (1.1 GB): 169 images, 1536×1024 px, each with 4 labels in slots A–D. `key.csv` marks which slot is `proofread` and which are `model_1..3`. **This is the only part with an objective score** (pick the proofread label; the hidden test set has 169 more images).
 
-**Subject 1.26, SARS-CoV-2 trajectory fingerprinting (1.25 GB, tabular parquet only, no raw movies)**
-- `tables/tracks_all.parquet` (98,838 tracks) and `segments_all.parquet` (231,288 DC-MSS segments with `class_final`, `D`, `conf_radius`, MSS slope and more). Per-movie `spots/*.parquet` hold x,y,t for each localisation (26.7 M points).
-- It includes `code/hackathon_utils.py`, `starter_notebook.ipynb` and a full DATA_DICTIONARY.
-- Conditions: Calu-3 {Wuhan, Omicron BA.1, NL63 active/inactive}, and LLC {Wuhan, NL63}. **The data has LLC cells, not Vero E6, and has no Omicron on LLC.** Ask the organisers about this.
-- Traps: frame intervals differ (20/24/33/50 ms), so descriptors must be expressed in physical units and checked for robustness. Use `qc_pass`, compare replicates D1 and D2, and use NL63 active vs inactive as the built-in control.
-- There is no ground truth, so the evaluation is about robustness and biological interpretation.
-
-**Recommendation.** Subject 2 suits 2 people on laptops without a GPU: the data is clean and small, and the work splits naturally into (A) the descriptor module and (B) comparison, statistics and story. Pick subject 1 if you want a measurable ML result (FIB-SEM accuracy on the test set). Its natural split is FIB-SEM (scored) for one person and 3D cryoET/placenta (heavy, I/O-bound) for the other. Decide after the notebooks.
-
-## Repo layout (same skeleton for either subject)
+## Repo layout
 ```
 CLAUDE.md               # global rules, short (see below)
 ROADMAP.md              # phases + milestones, edited only by "lead" at sync points
@@ -36,7 +27,7 @@ src/hack/
   <areaA>/ CLAUDE.md    # owned by person A (e.g. features/ or fibsem/)
   <areaB>/ CLAUDE.md    # owned by person B (e.g. analysis/ or volume3d/)
 notebooks/
-  00_subject1_overview.ipynb  00_subject2_overview.ipynb
+  00_subject1_overview.ipynb
   max/  sam/       # personal scratch notebooks, never edited by the other
 scripts/                # reproducible CLI entry points producing results/
 data/  results/         # gitignored; DATA_DIR env var overrides location
@@ -58,7 +49,7 @@ Scoped memory: each `src/hack/<area>/CLAUDE.md` holds only what concerns that ar
 
 ## Roadmap template (ROADMAP.md, relative hours)
 - **H0–1, setup:** repo, uv env, contracts, task files T001–T010 split by area.
-- **H1–3, explore and baselines:** the overview notebook, then a naive baseline end-to-end. Subject 1: consensus or inter-prediction agreement score. Subject 2: per-track descriptors from the segments table.
+- **H1–3, explore and baselines:** the overview notebook, then a naive baseline end-to-end. Consensus or inter-prediction agreement score.
 - **H3–mid, iterate:** each person on their own area, with a sync every ~2 h (merge main, update ROADMAP and tasks).
 - **Mid-to-end −4h, robustness:** replicates, thresholds, held-out data, figures.
 - **Last 4h, freeze:** no new features. Figures, slides and README. Only bug-fixes go to main.
@@ -68,16 +59,15 @@ Scoped memory: each `src/hack/<area>/CLAUDE.md` holds only what concerns that ar
 
 ## Download commands (Max runs these himself)
 ```
-mkdir -p data/s1_cryoet data/s1_placenta data/s1_fibsem data/s2_sars2
+mkdir -p data/s1_cryoet data/s1_placenta data/s1_fibsem
 wget -P data/s1_fibsem https://zenodo.org/records/24786597/files/{data.zip,data.csv,labels.csv,key.csv,data_preview.png}
 wget -P data/s1_cryoet  https://zenodo.org/records/24830753/files/CryoET_Synaptic_Vesicle.zip
 wget -P data/s1_placenta https://zenodo.org/records/24831145/files/dataset.zip
-wget -P data/s2_sars2   https://zenodo.org/records/24957323/files/SARS2_surface_dynamics_hackathon.zip
 ```
 (If the brace expansion fails, use the `?download=1` URLs one by one.)
 
 ## Files I will create once the plan is approved
-- `CLAUDE.md`, `ROADMAP.md`, `CONTRACTS.md` (with placeholders for each subject), `tasks/_TEMPLATE.md`, `notes/max.md`, `notes/README.md`
+- `CLAUDE.md`, `ROADMAP.md`, `CONTRACTS.md`, `tasks/_TEMPLATE.md`, `notes/max.md`, `notes/README.md`
 - `src/hack/common/paths.py`, `io.py` (lazy tiff loading with `tifffile.memmap` where possible), and `src/hack/common/CLAUDE.md`
 - `pyproject.toml`, `.gitignore` (data/, results/, *.zip, .env, CLAUDE.local.md), `.pre-commit-config.yaml` (nbstripout), `.gitattributes`
 - `notebooks/00_subject1_overview.ipynb`:
@@ -85,10 +75,9 @@ wget -P data/s2_sars2   https://zenodo.org/records/24957323/files/SARS2_surface_
   - CryoET: orthoslices, prediction overlays, the pairwise Dice matrix between predictions, and Dice against GT for the 5 GT tomograms.
   - Placenta: a single volume, slices with predictions overlaid, and agreement between the predictions.
   - "Movie": an mp4 or gif sweeping through the z-slices with the overlays.
-- `notebooks/00_subject2_overview.ipynb`: load the tables with their `hackathon_utils`, the condition summary, frame intervals and the QC count. Example tracks coloured by `class_final`, an **animated mp4 of the trajectories in one movie** (there are no raw images, so the spots get animated), D and conf_radius per state and condition, dwell-time histograms, a 4×4 transition matrix per condition, and a check that replicates D1 and D2 agree.
 - `git init`, first commit. Max creates the GitHub repo and adds the sam; the gh CLI isn't installed, so I'll give the commands.
 
 ## Verification
 - `uv sync && uv run python -c "import hack"` works on a fresh clone.
-- After the download, both notebooks run top to bottom with `uv run jupyter nbconvert --execute`, without running out of memory (one 3D volume at a time).
+- After the download, the notebook runs top to bottom with `uv run jupyter nbconvert --execute`, without running out of memory (one 3D volume at a time).
 - Merge drill: two worktrees edit their own areas plus their own task files, both rebase and push, with no conflicts. A notebook commit contains no outputs.

@@ -1,6 +1,6 @@
 # Roadmap
 
-Subject: **1.8 segmentation quality without ground truth** (likely; confirm at kickoff). Fallback: 1.26 SARS2. See docs/SUBJECTS.md.
+Subject: **1.8 segmentation quality without ground truth** (decided 2026-12-15, no fallback). See docs/SUBJECTS.md.
 Lead: **TBD**
 
 ## Area split

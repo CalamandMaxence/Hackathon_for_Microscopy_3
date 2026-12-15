@@ -20,7 +20,6 @@ HACK_USER = os.environ.get("HACK_USER", "shared")
 S1_FIBSEM = DATA_DIR / "s1_fibsem"
 S1_CRYOET = DATA_DIR / "s1_cryoet"
 S1_PLACENTA = DATA_DIR / "s1_placenta"
-S2_SARS2 = DATA_DIR / "s2_sars2"
 
 
 def _root_containing(base: Path, marker: str) -> Path:
@@ -64,11 +63,6 @@ def _fibsem_csv_base() -> Path:
 def fibsem_path(rel: str | Path) -> Path:
     """Resolve a relative path from data.csv or labels.csv, e.g. 'data/hackathon/batch_01/.../img_0001.tif'."""
     return _fibsem_csv_base() / rel
-
-
-def sars2_root() -> Path:
-    """Folder holding tables/, wells/ and code/."""
-    return _root_containing(S2_SARS2, "tables")
 
 
 def results(*parts: str, user: str | None = None) -> Path:
