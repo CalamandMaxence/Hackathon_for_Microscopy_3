@@ -56,11 +56,13 @@ Give these to Claude in order, from an empty folder:
 
 ## 5. Key facts to carry over (in case you rebuild)
 **Subject 1.8 (segmentation QA)**
-- FIB-SEM: classes are 0 background, 1 GIS, 2 lamella, 3 cracks/holes, 4 vacuum; pixel size 54 nm; 7 batches, of which 3 and 7
-  are 16-bit and the rest 8-bit. **The public source dataset (Zenodo 21804785) must not be used to find the proofread labels.**
-  Consensus picks the proofread label only 27.8% of the time (chance is 25%). The three models are all above 0.99 pixel accuracy;
-  cracks/holes is the hard class.
-- CryoET: labels are hollow membrane rings, not filled spheres. Predictions contain thousands of fragments. Agreement predicts
+- FIB-SEM: classes are 0 background, 1 GIS, 2 lamella, 3 cracks/holes, 4 vacuum; pixel size varies (mostly 26 nm, 19.5-54 nm,
+  read from the JSON ImageDescription); 28 of 169 images are 16-bit, spread over all 7 batches. The four slot images are identical,
+  only the labels differ. **The public source dataset (Zenodo 21804785) must not be used to find the proofread labels.**
+  Consensus picks the proofread label 28-36% of the time depending on the agreement measure (chance is 25%). The three models are
+  all above 0.99 pixel accuracy; cracks/holes is the hard class. Most images are repeat exposures of the same lamellae: cross-validate
+  by look-alike group, not by batch. Details in docs/SUBJECTS.md.
+- CryoET: labels are open membrane rings without caps (missing wedge), not filled or hollow spheres. Predictions contain thousands of fragments. Agreement predicts
   Dice vs GT well (Spearman 0.62–0.95).
 - Placenta: the predictions under-segment compared with the GT (50–77% tissue vs 85%). Blocky tile artefacts appear in the
   predictions and in the GT. Some predictions are duplicates (WL010, WL011, WL019): deduplicate before scoring agreement.
