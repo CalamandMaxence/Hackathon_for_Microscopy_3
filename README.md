@@ -14,6 +14,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh     # no root needed; then open 
 git clone https://github.com/CalamandMaxence/Hackathon_for_Microscopy_3.git hack && cd hack
 uv sync                                             # builds .venv from uv.lock
 uv run pre-commit install
+uv run nbstripout --install                         # strips notebook outputs from commits, keeps them locally
 cp CLAUDE.local.md.example CLAUDE.local.md          # set HACK_USER=max or sam
 ```
 Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`, then the same commands.
