@@ -1,6 +1,14 @@
 # The two candidate subjects: facts checked against the Zenodo files
 
-## 1.8 Segmentation quality without ground truth (~14 GB)
+**Decision (2026-12-15): we will most likely do 1.8.** 1.26 stays here as the fallback.
+
+## 1.8 Segmentation quality without ground truth (~14 GB)  [chosen]
+FIB-SEM tables (checked 2026-12-15): `key.csv` has `image_id,A,B,C,D` with each slot set to `proofread` or `model_1..3`.
+`data.csv` has `image_id,image,label_A..label_D`. `labels.csv` is long format: `image_id,slot,image,label` (676 rows).
+Paths in them are relative, e.g. `data/hackathon/batch_01/adaptive_polish/sem-A/img_0001.tif`, and the label is in `sem-A_labels/`.
+169 images in 7 batches (6 of 25, batch_07 has 19), all `adaptive_polish`. Each slot points to its own image file (`sem-A/` to `sem-D/`).
+The proofread slot is A 59, B 35, C 34, D 41 times (the slot-A bias noted below).
+
 | dataset | files | GT | notes |
 |---|---|---|---|
 | CryoET synaptic vesicles (Zenodo 24830753) | 47 `image/CryoET###.tiff` (26–140 MB), 376 `segmentations/CryoET###_pred_#.tif` (≤8/tomo) | 5 `sample_groundtruth/*_gt.tiff` | 3D |

@@ -1,5 +1,7 @@
 # Microscopy hackathon
 
+Subject: **1.8, segmentation quality without ground truth** (FIB-SEM 2D, CryoET and placenta 3D).
+
 Two people, one repo, several Claude sessions each. Rules: `CLAUDE.md`. Plan and subject notes: `docs/`.
 
 ## 1. Setup on a remote machine (Hive or any other remote desktop)
@@ -9,7 +11,7 @@ Laptops only need a browser or remote-desktop client. Data, env and code all liv
 Linux or macOS terminal:
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh     # no root needed; then open a new terminal
-git clone <repo-url> hack && cd hack
+git clone https://github.com/CalamandMaxence/Hackathon_for_Microscopy_3.git hack && cd hack
 uv sync                                             # builds .venv from uv.lock
 uv run pre-commit install
 cp CLAUDE.local.md.example CLAUDE.local.md          # set HACK_USER=max or sam
@@ -17,19 +19,20 @@ cp CLAUDE.local.md.example CLAUDE.local.md          # set HACK_USER=max or sam
 Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`, then the same commands.
 
 ### 1.2 Data
-Download on the remote machine itself (its connection is faster than the site wifi). Pick only the chosen subject:
+Download on the remote machine itself (its connection is faster than the site wifi):
 ```bash
 export DATA_DIR=$HOME/data          # or a scratch / large disk; put this line in ~/.bashrc
-python3 scripts/download_data.py s2       # subject 1.26, 1.25 GB
-python3 scripts/download_data.py fibsem   # subject 1.8, 2D part only, 1.1 GB
-python3 scripts/download_data.py s1       # subject 1.8, everything, about 14 GB unzipped
+python3 scripts/download_data.py s1       # subject 1.8, everything, about 14 GB unzipped (needs ~28 GB free while unzipping)
+python3 scripts/download_data.py fibsem   # or only what your area needs: fibsem (1.1 GB), cryoet (3.4 GB), placenta (9.4 GB)
 ```
+The FIB-SEM owner can start with `fibsem` alone. The 3D owner needs `cryoet` and `placenta`; load one volume at a time (placenta is 537 MB each).
+The FIB-SEM images come from public Zenodo record 21804785; the rules forbid using that record to identify the proofread labels.
 It resumes if interrupted and deletes each zip after unzipping (pass `--keep-zip` to keep it).
 Check the free disk first: `df -h $DATA_DIR`. If both people share one machine, share one `DATA_DIR`.
 
 ### 1.3 Check
 ```bash
-uv run python -c "from hack.common import paths; print(paths.DATA_DIR, paths.sars2_root())"
+uv run python -c "from hack.common import paths; print(paths.DATA_DIR, paths.fibsem_root())"
 uv run jupyter lab --no-browser --port 8888
 ```
 If jupyter runs on a remote host you reach by ssh, tunnel it: `ssh -L 8888:localhost:8888 <host>`.

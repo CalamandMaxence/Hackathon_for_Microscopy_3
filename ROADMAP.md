@@ -1,17 +1,16 @@
 # Roadmap
 
-Subject: **TBD** (1.8 segmentation QA or 1.26 SARS2 fingerprinting; see docs/SUBJECTS.md)
+Subject: **1.8 segmentation quality without ground truth** (likely; confirm at kickoff). Fallback: 1.26 SARS2. See docs/SUBJECTS.md.
 Lead: **TBD**
 
 ## Area split
 | area | folder | owner | scope |
 |---|---|---|---|
-| A | `src/hack/area_a/` (rename once chosen) | TBD | |
-| B | `src/hack/area_b/` (rename once chosen) | TBD | |
+| A | `src/hack/area_a/` (to rename `fibsem/`) | TBD | FIB-SEM 2D: pick the proofread label among 4 slots; the only scored part (hidden test set of 169 images) |
+| B | `src/hack/area_b/` (to rename `volume3d/`) | TBD | CryoET + placenta 3D: quality score per prediction, ranking per volume, error maps |
 
-Suggested splits:
-- 1.26: A = fingerprint module (descriptors, transitions, dwell times with censoring), B = comparison layer (statistics, robustness, figures).
-- 1.8: A = FIB-SEM (scored, 2D), B = CryoET + placenta (3D, agreement and shape metrics).
+Both areas implement the same `score()` contract (CONTRACTS.md) so methods can move between them.
+Deliverables: a quality score per prediction, a ranking per volume, error maps, and a review-prioritisation strategy.
 
 ## Phases (hours from kickoff)
 - [ ] H0-1 setup: repo, env on the remote machines, data downloaded, contracts, tasks T001-T010.
