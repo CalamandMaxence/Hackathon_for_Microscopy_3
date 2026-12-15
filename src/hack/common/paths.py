@@ -7,6 +7,7 @@ Set HACK_USER to max or sam so results land in results/<user>/.
 
 from __future__ import annotations
 
+import functools
 import os
 from pathlib import Path
 
@@ -48,6 +49,21 @@ def placenta_root() -> Path:
 def fibsem_root() -> Path:
     """Folder holding key.csv, data.csv and labels.csv."""
     return _root_containing(S1_FIBSEM, "key.csv")
+
+
+@functools.cache
+def _fibsem_csv_base() -> Path:
+    # The CSV paths start with "data/hackathon/", but the zip adds a level: the files sit in
+    # <fibsem_root>/data/data/hackathon/. Find the real "hackathon" folder and go up two levels.
+    hits = [p for p in fibsem_root().rglob("hackathon") if p.is_dir() and "__MACOSX" not in p.parts]
+    if not hits:
+        raise FileNotFoundError(f"no 'hackathon' folder under {fibsem_root()}. Did you unzip data.zip?")
+    return min(hits, key=lambda p: len(p.parts)).parent.parent
+
+
+def fibsem_path(rel: str | Path) -> Path:
+    """Resolve a relative path from data.csv or labels.csv, e.g. 'data/hackathon/batch_01/.../img_0001.tif'."""
+    return _fibsem_csv_base() / rel
 
 
 def sars2_root() -> Path:
