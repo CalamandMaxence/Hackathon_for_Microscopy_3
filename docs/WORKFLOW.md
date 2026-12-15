@@ -7,6 +7,7 @@ git clone git@github.com:<you>/hackathon3.git && cd hackathon3
 uv sync                                                # creates .venv with the exact locked versions
 uv run pre-commit install                              # size and merge-conflict checks on commit
 uv run nbstripout --install                            # strips notebook outputs from commits, keeps them locally
+git config filter.nbstripout.extrakeys "metadata.kernelspec metadata.language_info"   # ignore kernel names editors rewrite
 cp CLAUDE.local.md.example CLAUDE.local.md             # set HACK_USER=max or sam
 ```
 Creating the repo (max, once): `git init -b main`, make the first commit, create an empty **private** repo on github.com,
