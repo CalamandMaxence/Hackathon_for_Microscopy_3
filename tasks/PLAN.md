@@ -44,10 +44,10 @@ Size: S = up to 2 h, M = half a day, L = more.
 volumes), method `geomean`.
 - Cryo-ET: precision, completeness, thickness, vesicle recall. Damage test passed: lost vesicles, cut arcs, thinning
   and added voxels each lower the feature meant to catch them.
-- Placenta: edge score and texture ratio. Damage test not done yet. Texture varies about 3 times more than the edge
-  score, so it decides most of the order, and it follows mask size (mean rho 0.67).
-- Left: placenta damage test; decide on a common scale for the features (step 3 below; it would make the score depend
-  on the other predictions); look at WL006 and WL007 by eye; write the ranking CSVs.
+- Placenta: the edge score alone. It passes all six damages of the damage test. Texture goes up when a mask is too large,
+  so it is only a warning now, outside the score.
+- Left: decide on a common scale for the four cryo-ET features (step 3 below; it would make the score depend on the other
+  predictions); look at WL006 and WL007 by eye; write the ranking CSVs.
 
 ## Dependency graph
 

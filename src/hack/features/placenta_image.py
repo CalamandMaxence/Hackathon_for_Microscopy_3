@@ -1,10 +1,11 @@
 """Image-based features of one placenta prediction: does the label agree with the edges and texture of the image?
 
 Moved from notebooks/sam/05_placenta_texture_contrast, which explains and illustrates them. Nothing here reads the
-ground truth or the other predictions. Both features are ratios: above 1 is good, about 1 means no link to the image.
-- `edge`: grey-level change on the predicted boundary / the same after moving the boundary by SHIFT voxels,
-- `texture_ratio`: texture of the predicted tissue / texture of the predicted background, away from the boundary.
-  The notebook uses the difference; the ratio is always positive, which the geometric mean needs.
+ground truth or the other predictions. Both are ratios, and about 1 means no link to the image.
+- `edge`, the quality score: grey-level change on the predicted boundary / the same after moving the boundary by SHIFT voxels,
+- `texture_ratio`, a warning only: texture of the predicted tissue / texture of the predicted background, away from the boundary.
+  Not a score: it goes up when a mask is too large (scripts/placenta_damage_test.py). At 1 or below, the predicted
+  tissue is no more textured than the background, and a person should look.
 
     tex, grad = texture(image), gradient(image)
     feats = image_features(tex, grad, mask)
@@ -15,7 +16,8 @@ from __future__ import annotations
 import numpy as np
 from scipy import ndimage as ndi
 
-FEATURES = ["edge", "texture_ratio"]
+FEATURES = ["edge"]  # what the score uses
+TEXTURE_WARNING = 1.0  # a texture ratio at or below this is worth a look
 
 WINDOW = 7  # side of the texture window, in voxels
 BAND = 4  # voxels left out on each side of the boundary for the texture
