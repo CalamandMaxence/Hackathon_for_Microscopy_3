@@ -1,2 +1,13 @@
 # max
 
+## 2026-12-15 13:38 T001 main
+- done: own clone at H:/PROJECTS-03/Maxence/Hackathon_for_Microscopy_3 on shared data (user env DATA_DIR, HACK_USER=max); Python 3.12 pin + uv.lock; nbstripout as git filter (+ extrakeys for kernel metadata); paths.fibsem_path(); T001 first-look notebooks notebooks/max/01-03 pushed (7747eb0); findings in docs/SUBJECTS.md "First-look notebooks".
+- next (setup left): ROADMAP lead + area owners (A fibsem / B volume3d, rename area_a/area_b), create the next tasks (max odd ids, sam even ids), send organiser questions (3D voxel sizes, how GT/preds were made, may we link slots across repeat exposures of a lamella).
+- next (design): turn findings into tasks, e.g. FIB-SEM picker with group-wise CV (36 look-alike groups), 3D score = agreement + low-threshold-vote reference + texture/fragment features behind the score() contract (CONTRACTS.md).
+- gotchas: pre-commit stash wipes local notebook outputs if a notebook has unstaged edits during a commit, so stage notebooks fully or commit them first; no pushing straight to main from now on: every change, notes included, goes on a max/Txxx-slug branch in its own worktree (CLAUDE.md), then a PR; Git login is via Credential Manager.
+
+## 2026-12-15 22:33 T003 max/T003-design-space
+- done: cryo-ET caveat B + subset test re-judged by vesicles (notebooks/max/04d_object_level.py, min size 200/500/1000): Dice hides missed (subsets, up to 14) and merged vesicles (supersets, up to 54); best by Dice != best by object F1 in 3/5 tomograms; object F1 vs leave-one-out vote is the best GT-free method (mean rho 0.83, top pick 3/5), voxel agreement never picks the best; subsets/trimming still useless. Z-continuity on labels (04f_continuity.py) ranks backwards: the GT is the least continuous. Full ML discussion and morning proposals in notebooks/max/04e_evening_discussion.md. Pushed 197a320.
+- done: subject 1.26 removed on max/T005-drop-1.26 (fdffb66, pushed, no PR): touches CONTRACTS.md, ROADMAP.md, common/paths.py, download_data.py, docs; needs sam's OK before merging.
+- next: agree yardstick with sam (object F1 + Dice for cryo-ET, decision 5), then add the object-level results under caveat B in notebook 04 (section 3); test continuity against the image signal, not the label; decide on the exploratory track C11 (population-of-vesicles anchor, review flags "wrong" vs "hard to see"); check the HIVE GPU and load on the lab; no task files exist yet for T003/T005.
+- gotchas: 04d needs 04b run first (reads its cache), ~5 min alone; tqdm is not a dependency; GitHub rejects pushes with the gmail author (GH007), so this repo now has a local user.email = the GitHub noreply address; when waiting on a script, wait on its PID (pgrep -f matches the wait loop itself).
