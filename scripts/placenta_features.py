@@ -1,7 +1,7 @@
 """Edge and texture features of every placenta prediction (hack.features.placenta_image). Reads no ground truth.
 
 Uses every 8th z slice. Writes `results/<user>/global_score/placenta_features.parquet`, one row per prediction file:
-`dataset, volume, pred_id, size` (tissue voxels in the slices used) and the two features.
+`dataset, volume, pred_id, size` (tissue voxels in the slices used) the edge score, and the texture ratio (a warning, not part of the score).
 
 Usage:
     uv run python scripts/placenta_features.py
