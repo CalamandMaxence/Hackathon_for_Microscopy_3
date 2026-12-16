@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quality score data flow</title>
-<meta name="claude:search" content="A one-page data-flow map of a segmentation quality-scoring pipeline: which script reads and writes which file, what is done, running or still planned, and the line that ground truth never crosses. Click a box to jump to what it does, what it produces and what can be defended. Reads like a newspaper explainer graphic with a pipeline diagram and claim cards.">
+<meta name="claude:search" content="A one-page data-flow map of a segmentation quality-scoring pipeline: which script reads and writes which file, what is done, running or still planned, and the line that ground truth never crosses. Click a box to jump to what it does, what it produces and what can be defended. A section maps the four expected outputs to their status, and a button switches between light and dark. Reads like a newspaper explainer graphic with a pipeline diagram and claim cards.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -49,11 +49,19 @@ code{font-size:.92em;overflow-wrap:anywhere}
 .out{columns:2 300px;gap:28px;padding-left:18px;margin:12px 0 0}
 .out li{break-inside:avoid;margin-bottom:8px}
 .foot{font-size:14px;color:var(--soft)}
+.top{display:flex;justify-content:flex-end;margin-bottom:8px}
+#theme{font:600 15px "Libre Franklin",system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+#theme:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.dl{display:grid;gap:0;margin-top:16px}
+.dr{display:grid;grid-template-columns:minmax(0,1.1fr) 120px minmax(0,1.6fr);gap:6px 18px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
+.dr b{font-size:16px}.dr p{margin:0;font-size:15px}
+@media(max-width:700px){.dr{grid-template-columns:1fr}.dr .tag{justify-self:start}}
 @media(max-width:600px){.cl{grid-template-columns:1fr}.tag{justify-self:start}}
 </style>
 </head>
 <body>
 <section class="band"><div class="wrap">
+<div class="top"><button id="theme" type="button" aria-pressed="false">Dark mode</button></div>
 <h1>From labels to one score per label, with the key kept behind a line</h1>
 <p class="lede">T013 turns the quality features into one score, using a model trained on damaged copies of our own predictions. The code runs today, but the copies it needs (T015) are still being made, and nothing yet shows that it judges quality rather than our own damages. Below: every step, the file it writes, whether it exists, and what we can defend.</p>
 <ul class="key">
@@ -72,6 +80,12 @@ code{font-size:.92em;overflow-wrap:anywhere}
 <h2>What each step does</h2>
 <p>One card per box: what goes in, what comes out, and where the open choices are. Numbers in brackets point to the 14 choices in <code>notes/max_T013_review.md</code>.</p>
 <div class="cards" id="cards"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>The four expected outputs, and where the plan stands</h2>
+<p>The organisers' list, mapped to what exists. Two of the four have no owner in the plan yet.</p>
+<div class="dl" id="deliv"></div>
 </div></section>
 
 <section class="band" style="background:var(--card)"><div class="wrap">
@@ -174,6 +188,19 @@ const C=[
 ["no","It picks the proofread label","Unknown until the key check, run once at the end."]
 ];
 document.getElementById("claims").innerHTML=C.map(([k,t,p])=>`<div class="cl"><span class="tag ${k}">${{yes:"Can defend",part:"Partly",no:"Not yet"}[k]}</span><div><b>${esc(t)}</b><p>${esc(p)}</p></div></div>`).join("");
+const D=[
+["Automated assessment of segmentation quality without ground truth","part","Covered: T011 features, T013 combiner, sam's equal-weight score (T010). Open: which score is final per dataset, decided on held-out copies, not on the GT."],
+["Ranking of all predictions for each tomogram","part","Covered by scores.parquet and write_ranking_csv.py (cryo-ET and placenta), run in T021. Open: the 3D score that feeds it (combiner or geometric mean), and the CSV layout (combined or per ROI)."],
+["Quality metrics and spatial maps of likely wrong regions","no","Metrics: yes, every feature. Maps: FIB-SEM only (fibsem_errormaps.py on main, 676 maps, checks counted, not weighted). No 3D error maps beyond fragment_map.py, and T021 does not list maps among the hand-in. Needs a task."],
+["A strategy for prioritising datasets or regions for expert review","no","Pieces exist (FIB-SEM review list ranked by region area; sam: agreement between models follows their mean quality, rho 0.91), but no task writes the strategy or a ranked review list across datasets. Needs a task."]
+];
+document.getElementById("deliv").innerHTML=D.map(([t,k,p])=>`<div class="dr"><b>${esc(t)}</b><span class="tag ${k}">${{yes:"Covered",part:"Partly",no:"Missing"}[k]}</span><p>${esc(p)}</p></div>`).join("");
+const tb=document.getElementById("theme"),root=document.documentElement;
+const isDark=()=>root.dataset.theme?root.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;
+const show=()=>{const d=isDark();tb.textContent=d?"Light mode":"Dark mode";tb.setAttribute("aria-pressed",String(d))};
+try{const t=localStorage.getItem("t013-theme");if(t)root.dataset.theme=t}catch(e){}
+show();
+tb.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";try{localStorage.setItem("t013-theme",root.dataset.theme)}catch(e){}show()});
 const go=id=>{document.querySelectorAll(".c.hit").forEach(c=>c.classList.remove("hit"));const c=document.getElementById("card-"+id);if(!c)return;c.classList.add("hit");c.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"center"})};
 svg.addEventListener("click",e=>{const g=e.target.closest(".n");if(g)go(g.dataset.id)});
 svg.addEventListener("keydown",e=>{const g=e.target.closest(".n");if(g&&(e.key==="Enter"||e.key===" ")){e.preventDefault();go(g.dataset.id)}});
