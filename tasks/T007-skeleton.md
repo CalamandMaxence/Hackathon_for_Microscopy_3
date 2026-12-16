@@ -2,7 +2,7 @@
 id: T007
 title: Skeleton for the 3D ranking: ROI loader, feature table, evaluation
 owner: max
-status: doing
+status: done
 branch: max/T007-skeleton
 depends: []
 ---
@@ -20,3 +20,4 @@ compute per-prediction features into one table, and score any ranking against th
 ## Notes
 - Next after this: C7 structure features, then FIB-SEM C8/C9 from sam's RF notes.
 - `common/roi.py` is a shared file: tell sam before it is merged.
+- Pushed as PR #2 (2026-12-16), waiting for sam's review.
