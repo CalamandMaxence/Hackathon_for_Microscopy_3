@@ -1,0 +1,479 @@
+# ---
+# jupyter:
+#   jupytext:
+#     formats: ipynb,py:percent
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#       format_version: '1.3'
+#       jupytext_version: 1.19.8
+# ---
+
+# %% [markdown]
+# # FIB-SEM lamellae: what the image shows and what a label must look like (T011)
+#
+# This is the T011 notebook. Before any check is written, it sets out what these images are, what the microscope is
+# doing when it takes them, and so what a correct label must look like. Everything here is seen **without the key**:
+# `key.csv` is not read, and when a single label is shown it is slot A, which says nothing about whether it is the
+# proofread one. The checks, the damage test and, last, the key check will be added as later sections.
+#
+# **What we are trying to do.** Each image comes with four candidate labels: one proofread by a person, three from
+# models. We want a score for each label that says how likely it is to be right, computed from the image and that
+# label alone. We never compare a label with the other three, because the organisers do not want the labels combined.
+# So the score has to come from rules that any correct label obeys: where each class can sit, what each class looks
+# like in the image, and whether the class boundaries follow edges in the image.
+
+# %%
+import collections
+import itertools
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import Patch
+from scipy import ndimage as ndi
+
+from hack.common import paths
+from hack.features import fibsem as F
+
+CLASS_NAMES = ["background", "GIS", "lamella", "crack/hole", "vacuum"]
+SHORT = ["bg", "GIS", "lam", "crack", "vac"]
+CLASS_RGB = np.array([[60, 60, 60], [255, 140, 0], [30, 160, 60], [230, 20, 30], [255, 225, 25]], dtype=np.uint8)
+LABEL_CMAP = ListedColormap(CLASS_RGB / 255)
+LEGEND = [Patch(color=CLASS_RGB[i] / 255, label=f"{i} {n}") for i, n in enumerate(CLASS_NAMES)]
+RNG = np.random.default_rng(0)
+
+
+def display(img: np.ndarray) -> np.ndarray:
+    """Normalised image (1st percentile 0, 99th 1) clipped to [0, 1] for display."""
+    return np.clip(img, 0, 1)
+
+
+def overlay(img: np.ndarray, lab: np.ndarray, alpha: float = 0.4) -> np.ndarray:
+    """RGB uint8: grey image with the classes 1-4 tinted on top, background left as is."""
+    grey = np.repeat((display(img) * 255)[..., None], 3, axis=2)
+    a = np.where(lab[..., None] > 0, alpha, 0.0)
+    return (grey * (1 - a) + CLASS_RGB[lab].astype(np.float32) * a).astype(np.uint8)
+
+
+# %% [markdown]
+# ## 1. The experiment
+#
+# **Why a lamella.** Cryo-electron tomography (cryo-ET) images the inside of frozen cells in 3D at near-molecular
+# detail, but the electron beam only goes through samples thinner than about 200-300 nm. Cells frozen on an EM grid
+# are several micrometres thick. So a thin slab is cut out of them: a **lamella**, a window of cell that stays attached
+# to the surrounding material at its two ends and is then moved to the cryo-electron microscope.
+#
+# **The microscope.** The slab is cut in a dual-beam microscope, a FIB-SEM, which points two beams at the same spot
+# from different angles:
+# - the **focused ion beam (FIB)** removes material (milling). It meets the sample at a shallow angle and removes a box
+#   of material on each side of the future lamella, leaving the slab in between;
+# - the **scanning electron microscope (SEM)** takes pictures without removing anything, and is used to watch the
+#   milling. All 169 images here are SEM images (the TIFF metadata says `"beam_type": "ELECTRON"`).
+#
+# **The protective layer (GIS).** Before milling, the needle of a gas injection system (GIS) lays a thin
+# platinum-containing layer on the sample surface. Where the ion beam first meets the lamella, its front edge, this
+# layer protects it from being worn away and makes the milling more even. In the labels this is the class GIS: a thin
+# strip along one long edge of the lamella.
+#
+# **Milling in steps.** Milling goes from coarse to fine and ends with gentle polishing passes that bring the lamella
+# to its final thickness. The SEM image taken after a step is how the operator, or an automated pipeline, checks the
+# result: is the lamella still there, is the protective layer intact, has it cracked. Every image here sits in a folder
+# called `adaptive_polish`, so all come from the polishing stage. Segmenting these images is what lets a pipeline make
+# those checks by itself, and that is where the four labels come from (FIB-SEM paper, Glen et al. 2026, see
+# `notes/sam.md`).
+#
+# **How the SEM image looks.** This is our reading of the images below; the files carry no description of the
+# geometry.
+# - The milled boxes are **vacuum**: nothing is left there to send electrons back, so they are the darkest part of the
+#   image (the darkest class in 168 of 169 images, section 5).
+# - The **lamella** bridges the milled window. It is seen at an angle, so its face is visible.
+# - The **GIS** strip lies along the edge of the lamella that faces the bottom of the image, in every image we looked
+#   at. The faint vertical stripes on many lamella faces fit this: ion milling leaves stripes ("curtains") along the
+#   direction of the ion beam, which runs from the front edge into the lamella.
+# - **Background** is everything not milled: the bulk material on both sides of the window, with its surface specks.
+#   Many images also show thin dark slits beside the window. They look like stress-relief cuts, milled to keep the
+#   lamella from bending, but that is a guess.
+# - **Cracks and holes** are places where the lamella broke or was milled through. They are dark, close to vacuum,
+#   because there is nothing behind them.
+
+# %% [markdown]
+# The same layout drawn as an idealised label: the picture a correct label should roughly match. Each check in T011
+# tests one part of it.
+
+# %%
+# An idealised label of the layout described above, drawn by hand (not taken from any file).
+H, W = 200, 300
+ideal = np.zeros((H, W), np.uint8)
+ideal[:, 110:190] = F.VACUUM  # the milled window
+ideal[80:120, 110:190] = F.LAMELLA  # the lamella bridging the window
+ideal[120:128, 110:190] = F.GIS  # protective layer on its front edge
+ideal[88:120, 172:176] = F.CRACK  # a crack, inside the lamella
+fig, ax = plt.subplots(figsize=(7, 4.7))
+ax.imshow(ideal, cmap=LABEL_CMAP, vmin=0, vmax=4, interpolation="nearest")
+for y, txt in [(40, "vacuum: milled away\n(dark in the image)"), (100, "lamella"), (165, "vacuum")]:
+    ax.text(140, y, txt, ha="center", va="center", fontsize=9)
+ax.annotate("GIS (platinum),\nfront edge", xy=(180, 125), xytext=(205, 150), fontsize=9,
+            color="white", arrowprops=dict(arrowstyle="->", color="white"))
+ax.annotate("crack, inside\nthe lamella", xy=(174, 95), xytext=(205, 62), fontsize=9, color="white",
+            arrowprops=dict(arrowstyle="->", color="white"))
+ax.text(55, 100, "background:\nbulk material,\nnot milled", ha="center", va="center", color="white", fontsize=9)
+ax.text(245, 100, "background", ha="center", va="center", color="white", fontsize=9)
+ax.set_title("Idealised layout of one SEM image (drawn by hand)")
+ax.axis("off")
+plt.show()
+
+# %% [markdown]
+# ## 2. The data
+#
+# There are 169 images, all 1536 x 1024 pixels, in 7 batches. They mix 8-bit and 16-bit files and five pixel sizes,
+# so the image can be anything from 30 um to 83 um wide. The loader (`hack.features.fibsem.load_fibsem`) puts every
+# image on the same scale (1st percentile at 0, 99th percentile at 1) and returns the pixel size in nm, so the checks
+# can work in nm rather than in pixels.
+
+# %%
+table = pd.read_csv(paths.fibsem_root() / "data.csv")[["image_id", "image"]]
+table["batch"] = table["image"].str.split("/").str[2]
+table["stage"] = table["image"].str.split("/").str[3]
+meta = []
+for iid in table.image_id:
+    raw, px = F.read_image(iid)
+    meta.append(dict(image_id=iid, bit_depth=8 * raw.dtype.itemsize, pixel_nm=round(px, 1), height=raw.shape[0],
+                     width=raw.shape[1]))
+table = table.merge(pd.DataFrame(meta), on="image_id")
+table["group"] = table.bit_depth.astype(str) + "-bit, " + table.pixel_nm.astype(str) + " nm"
+table["field_um"] = (table.width * table.pixel_nm / 1000).round(1)
+print("milling stage in the folder names:", table.stage.unique())
+print("image sizes:", table.groupby(["height", "width"]).size().to_dict())
+summary = table.groupby(["bit_depth", "pixel_nm"]).agg(images=("image_id", "size"), field_width_um=("field_um", "first"),
+                                                       batches=("batch", lambda b: ", ".join(sorted(set(b)))))
+summary
+
+# %% [markdown]
+# ## 3. One image, read from top to bottom
+#
+# img_0002 at 26 nm per pixel, the most common kind. Left: the raw image. Middle: the label in slot A. Right: the
+# intensity down one column through the middle of the window (cyan line), shaded by the class the label gives each
+# row.
+#
+# Going down the profile:
+# - vacuum at the top: dark and flat;
+# - a bright spike where vacuum meets lamella. Edges look bright in SEM images, because more electrons escape from an
+#   edge than from a flat surface, so class boundaries show up as thin bright lines. Check 6 (boundaries on edges)
+#   relies on this;
+# - the lamella: mid-grey, getting slowly brighter towards its front edge;
+# - the GIS: only 9 px thick here, and another bright line;
+# - vacuum again, then the bulk material at the bottom of the window (background).
+#
+# So down this column the order is vacuum, lamella, GIS, vacuum. Section 6 checks whether that holds everywhere.
+
+# %%
+f = F.load_fibsem("img_0002")
+lab = f.labels["A"]
+cols_with_lamella = np.where((lab == F.LAMELLA).any(0))[0]
+col = int(np.median(cols_with_lamella))
+
+fig, ax = plt.subplots(1, 3, figsize=(17, 4.6), gridspec_kw=dict(width_ratios=[1, 1, 1.15]))
+ax[0].imshow(display(f.image), cmap="gray")
+ax[0].set_title(f"{f.image_id}: SEM image, {f.pixel_nm:.0f} nm per pixel")
+ax[1].imshow(overlay(f.image, lab))
+ax[1].axvline(col, color="cyan", lw=1)
+ax[1].set_title("label in slot A over the image; cyan: the column profiled on the right")
+ax[1].legend(handles=LEGEND[1:], loc="lower right", fontsize=7)
+for a in ax[:2]:
+    a.axis("off")
+prof = f.image[:, col]
+ax[2].plot(prof, np.arange(len(prof)), color="k", lw=0.6)
+runs = np.r_[0, np.where(np.diff(lab[:, col]))[0] + 1, len(prof)]
+for r0, r1 in zip(runs[:-1], runs[1:]):
+    k = lab[r0, col]
+    ax[2].axhspan(r0, r1, color=CLASS_RGB[k] / 255, alpha=0.35, lw=0)
+    ax[2].text(1.6, (r0 + r1) / 2, f"{CLASS_NAMES[k]} ({r1 - r0} px)", va="center",
+               fontsize=8)
+ax[2].set_ylim(len(prof), 0)
+ax[2].set_xlim(-0.4, 2.6)
+ax[2].set_xlabel("normalised intensity")
+ax[2].set_ylabel("row (top of the image at the top)")
+ax[2].set_title(f"intensity down column {col}, shaded by the class of slot A")
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# ## 4. Twelve images, from every bit depth and pixel size
+#
+# Slot A on each, picked evenly within each group. The layout of section 1 holds in all twelve, including the 54 nm
+# overviews where the field is twice as wide. What else they show:
+# - **Repeats.** img_0002 and img_0086 are two exposures of the same lamella, and so are img_0009 and img_0153. 131 of
+#   the 169 images fall into 36 such look-alike groups (notebook 01), so any evaluation must keep a group together.
+# - **The lamella is not always a neat rectangle.** It can be tilted, with diagonal edges (img_0001), have a large piece
+#   broken away (img_0169, where the window also holds bright debris that the label leaves as background), or have a
+#   stepped front edge (img_0009, img_0153).
+# - **Its brightness is not uniform.** There are bright patches on img_0015, img_0167 and img_0059, probably from
+#   charging or changes in thickness, and the lamella is darker than its surroundings at 54 nm (img_0001, img_0014).
+# - **Noise.** The 16-bit 54 nm images (img_0014, img_0158) are grainy, so a check that reads pixel values must
+#   average over a few pixels there.
+# - **Dark holes in the bulk material** (the 54 nm images, img_0015, img_0028, img_0169) are background. A label should
+#   not call them vacuum: slot A of img_0015 has a speck of vacuum in one of them (bottom right).
+
+# %%
+quota = {"8-bit, 26.0 nm": 3, "8-bit, 27.0 nm": 1, "8-bit, 32.6 nm": 2, "8-bit, 54.0 nm": 1, "16-bit, 19.5 nm": 1,
+         "16-bit, 27.0 nm": 2, "16-bit, 54.0 nm": 2}
+picks = []
+for g, k in quota.items():
+    ids = list(table.loc[table.group == g, "image_id"])
+    picks += [(g, ids[int(i)]) for i in np.linspace(0, len(ids) - 1, k)]
+fig, axes = plt.subplots(4, 3, figsize=(18, 16))
+for a, (g, iid) in zip(axes.flat, picks):
+    f = F.load_fibsem(iid)
+    a.imshow(overlay(f.image, f.labels["A"], alpha=0.35))
+    a.set_title(f"{iid}, {g}, field {1536 * f.pixel_nm / 1000:.0f} um wide", fontsize=10)
+    a.axis("off")
+fig.legend(handles=LEGEND[1:], loc="lower center", ncol=4)
+plt.tight_layout(rect=(0, 0.02, 1, 1))
+plt.show()
+
+# %% [markdown]
+# ## 5. What each class looks like
+#
+# One pass over all 169 images and their 676 labels collects what the next sections need: which classes touch, the
+# order of the classes down each column, a sample of pixel values per class, and where the four labels differ. Pixel
+# values come from slot A only. That is enough for the shape of the distributions, since the four labels differ on
+# about 0.5% of pixels.
+
+# %%
+# One pass over all 169 images and their 676 labels: class-pair contacts, transitions down the columns, column
+# orders, a sample of pixel values per class (slot A), and where the four labels differ.
+contacts, directed, orders, samples, disagree = [], [], collections.Counter(), [], []
+for iid, g in zip(table.image_id, table.group):
+    f = F.load_fibsem(iid)
+    L = np.stack([f.labels[s] for s in F.SLOTS])
+    disagree.append(dict(image_id=iid, share=float((L != L[0]).any(0).mean())))
+    for s, lab in f.labels.items():
+        und = np.zeros((5, 5), int)
+        for a, b in ((lab[:, :-1], lab[:, 1:]), (lab[:-1], lab[1:])):
+            d = a != b
+            np.add.at(und, (a[d], b[d]), 1)
+        und = und + und.T
+        contacts.append({f"{SHORT[i]} | {SHORT[j]}": und[i, j] for i, j in itertools.combinations(range(5), 2)}
+                        | dict(image_id=iid, slot=s, group=g))
+        a, b = lab[:-1], lab[1:]
+        d = a != b
+        down = np.zeros((5, 5), int)
+        np.add.at(down, (a[d], b[d]), 1)
+        directed.append({f"{SHORT[i]} above {SHORT[j]}": down[i, j] for i in range(5) for j in range(5) if i != j}
+                        | dict(image_id=iid, slot=s, group=g))
+    lab = f.labels["A"]
+    for c in range(0, lab.shape[1], 8):
+        cl = lab[:, c]
+        keep = np.r_[True, cl[1:] != cl[:-1]]
+        orders[(g, " - ".join(SHORT[k] for k in cl[keep]))] += 1
+    for k in range(5):
+        v = f.image[lab == k]
+        if v.size:
+            samples.append(pd.DataFrame(dict(image_id=iid, group=g, cls=k,
+                                             value=RNG.choice(v, size=min(v.size, 3000), replace=False))))
+contacts, directed = pd.DataFrame(contacts), pd.DataFrame(directed)
+samples, disagree = pd.concat(samples, ignore_index=True), pd.DataFrame(disagree)
+print(f"{len(contacts)} labels, {len(samples)} sampled pixels")
+
+# %%
+fig, ax = plt.subplots(1, 2, figsize=(15, 4.2))
+bins = np.linspace(-0.6, 2.2, 120)
+for k in range(5):
+    v = samples.loc[samples.cls == k, "value"]
+    ax[0].hist(v, bins=bins, density=True, histtype="step", lw=1.6, color=CLASS_RGB[k] / 255,
+               label=CLASS_NAMES[k])
+ax[0].set_xlabel("normalised intensity (each image: 1st percentile 0, 99th percentile 1)")
+ax[0].set_ylabel("density")
+ax[0].set_title("pixel values per class, all 169 images pooled (slot A)")
+ax[0].legend(fontsize=8)
+per_image = samples.groupby(["image_id", "cls"]).value.median().unstack()
+order = per_image[F.LAMELLA].sort_values().index
+for k in range(5):
+    ax[1].plot(np.arange(len(order)), per_image.loc[order, k], ".", ms=3, color=CLASS_RGB[k] / 255,
+               label=CLASS_NAMES[k])
+ax[1].set_xlabel("image, sorted by the median of its lamella")
+ax[1].set_ylabel("median normalised intensity")
+ax[1].set_title("median per class in each image")
+plt.tight_layout()
+plt.show()
+print("how often each class is the darkest / the brightest of the image (by median):")
+print(pd.DataFrame({"darkest": per_image.idxmin(axis=1).map(dict(enumerate(CLASS_NAMES))).value_counts(),
+                    "brightest": per_image.idxmax(axis=1).map(dict(enumerate(CLASS_NAMES))).value_counts()})
+      .fillna(0).astype(int))
+
+# %% [markdown]
+# What this shows:
+# - **Vacuum** is the darkest class in 168 of 169 images, and **cracks/holes** sit just above it: both are dark because
+#   there is nothing behind them. A crack that is bright in the image is suspect.
+# - **Background, GIS and lamella overlap almost entirely** in brightness, and which of them is brightest changes from
+#   image to image (right panel). Brightness alone cannot tell GIS from lamella; that takes position (GIS is a thin
+#   strip on the lamella edge), texture, or the edge between them.
+# - The median of the lamella ranges from 0.2 to 0.85 across images. So what each class looks like must be learned per
+#   image, from the label being scored, not fixed once for all images. Check 5 is set up this way.
+#
+# ## 6. Where each class sits
+#
+# Three tables over all 676 labels, without the key:
+# 1. which classes touch, in any direction: the share of labels where the pair touches, and the boundary length in
+#    pixels;
+# 2. the same down the columns, with the direction kept: "lam above vac" counts the pixels where lamella sits directly
+#    above vacuum;
+# 3. the order of the classes met going down a column (every 8th column of slot A): the four most common orders per
+#    group.
+
+# %%
+pairs = [c for c in contacts.columns if " | " in c]
+v = contacts[pairs]
+pd.DataFrame({"share of labels": (v > 0).mean().round(2),
+              "median length, px (when present)": v.where(v > 0).median().round(0),
+              "90th percentile, px": v.quantile(0.9).round(0), "max, px": v.max()}).sort_values("share of labels")
+
+# %%
+tr = [c for c in directed.columns if " above " in c]
+v = directed[tr]
+pd.DataFrame({"share of labels": (v > 0).mean().round(2),
+              "median length, px (when present)": v.where(v > 0).median().round(0),
+              "90th percentile, px": v.quantile(0.9).round(0), "max, px": v.max()}).sort_values("share of labels")
+
+# %%
+rows = []
+for g in sorted(table.group.unique()):
+    tot = sum(n for (gg, _), n in orders.items() if gg == g)
+    for n, o in sorted(((n, o) for (gg, o), n in orders.items() if gg == g), reverse=True)[:4]:
+        rows.append(dict(group=g, order_top_to_bottom=o, share_of_columns=round(n / tot, 2)))
+pd.DataFrame(rows).set_index(["group", "order_top_to_bottom"])
+
+# %% [markdown]
+# What the tables say:
+# - Five contacts occur in every label: background with GIS, lamella and vacuum, and GIS with lamella and vacuum.
+#   Lamella touches vacuum in 87% of labels (its top edge).
+# - Going down a column, the order is **vacuum, lamella, GIS, vacuum** in every group, including the 54 nm overviews.
+#   60% to 80% of the columns are background only, because the window covers only a fifth to a third of the width.
+# - The three long transitions (vacuum to lamella, lamella to GIS, GIS to vacuum) are about 430 px each, the width of
+#   the window. The three that break the order are short, but common:
+#
+# | down a column | means | labels with it | median length |
+# |---|---|---|---|
+# | lamella above vacuum | no GIS under the lamella | 38% | 5 px |
+# | vacuum above GIS | no lamella above the GIS | 42% | 3 px |
+# | GIS above lamella | order flipped | 42% | 2 px |
+#
+# - Cracks touch every class, and legitimately so: a crack through the whole lamella meets the vacuum above and the
+#   GIS below (img_0015 in section 4). Only crack-background contacts and cracks below the GIS are rare (2-3% of
+#   labels).
+#
+# Short and common is what the differences between labels look like (1-2 px lines), so these order breaks could be
+# the signal we want. They could also be real geometry. Below is one typical case of each, taken at the 75th
+# percentile of its length rather than the worst one, with magenta marking the pixels.
+
+# %%
+def crop_around(mask: np.ndarray, h: int = 120, w: int = 180) -> tuple[slice, slice]:
+    """An h x w window centred on the densest part of `mask`."""
+    density = ndi.uniform_filter(mask.astype(np.float32), size=(h // 2, w // 2))
+    r, c = np.unravel_index(int(density.argmax()), mask.shape)
+    r0 = int(np.clip(r - h // 2, 0, mask.shape[0] - h))
+    c0 = int(np.clip(c - w // 2, 0, mask.shape[1] - w))
+    return slice(r0, r0 + h), slice(c0, c0 + w)
+
+
+breaks = [("lam above vac", F.LAMELLA, F.VACUUM), ("vac above GIS", F.VACUUM, F.GIS), ("GIS above lam", F.GIS, F.LAMELLA)]
+fig, axes = plt.subplots(len(breaks), 3, figsize=(16, 4.3 * len(breaks)))
+for row, (name, up, down) in zip(axes, breaks):
+    v = directed[name]
+    target = v[v > 0].quantile(0.75)  # a typical case, not the worst
+    pick = directed.loc[(v - target).abs().idxmin()]
+    f = F.load_fibsem(pick.image_id)
+    lab = f.labels[pick.slot]
+    hit = np.zeros(lab.shape, bool)
+    hit[:-1] = (lab[:-1] == up) & (lab[1:] == down)
+    rs, cs = crop_around(hit)
+    row[0].imshow(overlay(f.image, lab, alpha=0.3))
+    row[0].contour(hit, levels=[0.5], colors="magenta", linewidths=2)
+    row[0].add_patch(plt.Rectangle((cs.start, rs.start), cs.stop - cs.start, rs.stop - rs.start, fill=False,
+                                   ec="cyan", lw=1.5))
+    row[0].set_title(f"'{name}': {pick.image_id} slot {pick.slot}, {int(pick[name])} px", fontsize=10)
+    row[1].imshow(display(f.image[rs, cs]), cmap="gray", interpolation="nearest")
+    row[1].set_title("image, cyan box", fontsize=10)
+    row[2].imshow(overlay(f.image[rs, cs], lab[rs, cs], alpha=0.45), interpolation="nearest")
+    yy, xx = np.nonzero(hit[rs, cs])
+    row[2].plot(xx, yy + 0.5, "s", ms=3, mfc="none", mec="magenta")
+    row[2].set_title("label, magenta: the transition", fontsize=10)
+    for a in row:
+        a.axis("off")
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# What the three cases show:
+# - **Lamella above vacuum** (img_0071, slot B). Where the lamella meets the right wall of the window, the label puts
+#   ragged fingers of lamella, with holes in them, up into the vacuum. The image shows at most a faint grey strip
+#   along the wall. The ragged shape looks like a label error, though a thin strip of material may really be there.
+# - **Vacuum above GIS** (img_0006, slot B). A dark notch really does cut into the GIS here, and the label follows it:
+#   this is real geometry. The second magenta spot is a small dark pit inside the GIS that the label calls vacuum. The
+#   image is dark there too, so it is a matter of taste rather than a clear error.
+# - **GIS above lamella** (img_0012, slot D). A crack reaches the front edge, and where crack, lamella and GIS meet,
+#   the label leaves a pocket of lamella one or two pixels wide inside the GIS. Hard to call either way.
+#
+# So the order breaks mix label errors with real shapes. That is fine for a feature, provided the damage test shows
+# that they grow when a boundary is moved or fragments are added, but they cannot be a hard rule. Keeping each of
+# the three as its own feature lets T013 weigh them.
+#
+# ## 7. Where the four labels differ
+#
+# This is not used for any feature (no agreement). It only shows how small the differences are that a check must
+# detect. The image is the one with the median share of differing pixels, and the crop sits on the GIS strip in all
+# four slots.
+
+# %%
+med = disagree.share.median()
+iid = disagree.loc[(disagree.share - med).abs().idxmin(), "image_id"]
+f = F.load_fibsem(iid)
+L = np.stack([f.labels[s] for s in F.SLOTS])
+diff = (L != L[0]).any(0)
+near_gis = ndi.binary_dilation((L == F.GIS).any(0), iterations=3)
+rs, cs = crop_around(diff & near_gis, h=70, w=110)
+fig, axes = plt.subplots(1, 5, figsize=(20, 3.8), gridspec_kw=dict(width_ratios=[1.5, 1, 1, 1, 1]))
+axes[0].imshow(display(f.image), cmap="gray")
+yy, xx = np.nonzero(diff)
+axes[0].plot(xx, yy, ",", color="magenta")
+axes[0].add_patch(plt.Rectangle((cs.start, rs.start), cs.stop - cs.start, rs.stop - rs.start, fill=False, ec="cyan"))
+axes[0].set_title(f"{iid}: magenta where the 4 labels differ ({diff.mean():.2%} of pixels)", fontsize=10)
+for a, s in zip(axes[1:], F.SLOTS):
+    a.imshow(overlay(f.image[rs, cs], f.labels[s][rs, cs], alpha=0.5), interpolation="nearest")
+    a.set_title(f"slot {s}, cyan box", fontsize=10)
+for a in axes:
+    a.axis("off")
+plt.tight_layout()
+plt.show()
+print("share of pixels where the four labels differ, over the 169 images:")
+print(disagree.share.describe(percentiles=[0.1, 0.5, 0.9]).round(4).to_string())
+
+# %% [markdown]
+# The four labels differ on 0.5% of the pixels in the median image (0.3% to 2.5% from the 10th to the 90th
+# percentile). Almost all of it lies on class boundaries: thin lines along the top of the lamella, both sides of the
+# GIS strip and the walls of the window, plus a few blobs. In the crop, the four slots put the end of the GIS strip a
+# few pixels apart. A check that averages over the whole image cannot see this; it has to count pixels at the
+# boundaries.
+#
+# ## 8. What this means for the checks
+#
+# The layout is the same in every image, so a correct label has to follow it. Here are the checks of T011, with what
+# this notebook changed:
+#
+# | check | what it counts | from this notebook |
+# |---|---|---|
+# | 1. forbidden neighbours | boundary length, in nm, between classes that should never touch | only crack-background is rare enough to forbid; every other pair occurs in real lamellae |
+# | 2. cracks outside the lamella | crack pixels outside the filled lamella-GIS-crack object, and cracks below the GIS | "enclosed by lamella" is too strict: a crack can cross the whole lamella |
+# | 3. one object | pieces of lamella, GIS or crack outside the largest one | unchanged; add the same for vacuum: pieces besides the two windows (205 of 676 labels have some, like the speck in a hole of img_0015) |
+# | 4. layer order | length of each of the three order breaks down a column, kept apart | a mix of label errors and real notches: a feature, not a rule |
+# | 5. class appearance | how well the label separates the classes in this image | vacuum and cracks are dark; GIS, lamella and background overlap in brightness, so texture or position is needed, learned per image |
+# | 6. boundaries on edges | gradient on the label boundary against the boundary moved a few pixels | edges are bright lines in SEM images (section 3), so true boundaries should sit on them |
+#
+# Open questions:
+# - The GIS faces the bottom of the image in all twelve images looked at, and in the column orders of every group. If
+#   the hidden test set has rotated or flipped images, check 4 must first find the orientation from the label, for
+#   example from which side of the lamella the GIS lies on.
+# - The physics in section 1 is our reading of the images. The organisers or the FIB-SEM paper could confirm the
+#   viewing geometry, and what the dark slits beside the window are.
