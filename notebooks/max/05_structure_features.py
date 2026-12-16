@@ -14,24 +14,24 @@
 # ---
 
 # %% [markdown]
-# # Structure features (T009): what they measure, and why they rank poorly
+# # Structure features (T009): what the shape of a mask says on its own
 #
-# T009 added cheap structure checks for every prediction, computed without the ground truth
-# (`src/hack/features/structure.py`): number of components, small fragments, holes, foreground fraction.
-# This notebook is the way to check the results by eye instead of in a terminal.
+# T009 adds cheap checks of the shape of each predicted mask (`src/hack/features/structure.py`): how many
+# pieces it has, how many of them are small fragments, how many enclosed holes, how much of the volume it
+# fills. Each check looks at one prediction only. It uses neither the ground truth nor the other predictions.
 #
-# It reads what the scripts wrote; it computes nothing heavy except the error maps and the FIB-SEM check.
+# **The aim** is to see what these checks can tell about a prediction without any reference, on all 67 ROIs
+# (47 cryo-ET, 20 placenta), and where they fit next to the image scores (sam's edge score for placenta, the
+# wall profile and the ring search for cryo-ET). The short answer: they recognise a kind of prediction
+# (speckled or porous) very reliably, but they cannot say whether a piece is right, because they never look
+# at the image. So they are flags, not a ranking.
+#
+# The ground truth (GT) appears only in the last section, as a check, after the conclusions are written.
+#
 # Before running it:
 #
-#     uv run python scripts/compute_features.py --gt-only     # 90 s, the 7 volumes with ground truth
-#     uv run python scripts/evaluate.py --features results/<user>/features/features_subset.parquet
-#
-# What it shows:
-# 1. the feature table of each ground-truth volume, next to the true quality of each prediction;
-# 2. that the fragment and hole counts split the predictions into two kinds (clean and speckled);
-# 3. how well each feature ranks, per volume (Spearman rho against the ground truth);
-# 4. error maps of fragments and holes for a speckled and a clean prediction;
-# 5. the same features on FIB-SEM: which slot looks most like the proofread label.
+#     uv run python scripts/compute_features.py      # every ROI, about 40 min (placenta takes most of it)
+#     uv run python scripts/evaluate.py --features results/<user>/features/features.parquet   # last section only
 
 # %%
 import os
@@ -48,152 +48,208 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from IPython.display import display
+from matplotlib.colors import ListedColormap
+from scipy import ndimage as ndi
 
 from hack.common import paths
 from hack.common.io import read_tiff
-from hack.common.roi import load_roi
+from hack.common.roi import gt_rois, load_roi
 from hack.features.structure import DIRECTION, class_structure_features, fragment_map
 
-KEYS = ["dataset", "volume", "pred_id"]
-feats = pd.read_parquet(paths.results("features", "features_subset.parquet"))
-truth = pd.read_parquet(paths.results("eval", "gt_metrics.parquet"))
-evals = pd.read_csv(paths.results("eval", "eval_features_subset.csv"))
-df = feats.merge(truth, on=KEYS)
-print(f"{len(df)} predictions in {df['volume'].nunique()} ground-truth volumes; user {paths.HACK_USER}")
+SMALL = {"cryoet": 500, "placenta": 1000}  # fragment threshold in voxels, as in compute_features.py
+STRUCT = list(DIRECTION)
+COUNTS = ["n_components", "n_objects", "n_fragments", "n_tiny", "n_holes"]
+
+feats = pd.read_parquet(paths.results("features", "features.parquet"))
+feats = feats[feats["dup_of"] == feats["pred_id"]]  # identical files counted once
+print(feats.groupby("dataset").agg(rois=("volume", "nunique"), predictions=("pred_id", "size")))
 
 # %% [markdown]
-# ## 1. Feature table per volume
+# ## 1. What each feature measures
 #
-# One row per prediction, sorted by its true quality (Dice with the ground truth; object F1 for cryo-ET,
-# background Dice for placenta are shown too). Green = good by the ground truth. The feature columns are
-# coloured within the volume, from low (white) to high (blue): if a feature ranked well, its colour would
-# follow the green column down the table (or the reverse, for a feature where lower is better).
-#
-# How to read the columns (fragment threshold: 500 voxels in cryo-ET, 1000 in placenta):
+# Fragment threshold: 500 voxels in cryo-ET (a vesicle ring is about 1000-3000), 1000 in placenta.
+# - `fg_fraction`: share of the volume labelled as foreground.
 # - `n_components`: all connected pieces of the mask. `n_objects`: those of at least the threshold
-#   (vesicles in cryo-ET). `n_fragments`: those below it. `frag_voxel_share`: share of the mask in fragments.
-# - `largest_share`: share of the mask in the biggest piece. `obj_size_cv`: spread of the object sizes.
+#   (vesicles, or tissue blocks). `n_fragments`: those below it; `n_tiny`: below a tenth of it.
+# - `frag_share`, `frag_voxel_share`: share of the pieces that are fragments, and share of the mask in them.
+# - `largest_share`: share of the mask in its biggest piece. `obj_size_cv`: spread of the object sizes.
 # - `n_holes`: pockets of background fully enclosed by the mask. `hole_voxel_share`: their volume.
-# - `fg_fraction`: share of the volume that is foreground. `agreement`: mean Dice with the other
-#   predictions, the baseline to beat. `dup_of`: a prediction identical to another one points at it.
+# - `contrast`: the only one that looks at the image, |mean inside - mean outside| over the whole volume.
+#
+# Two ROIs without GT as examples, one row per prediction, in file order. Each column is coloured within the
+# ROI, white = lowest, blue = highest.
 
 # %%
-STRUCT = list(DIRECTION)
-TRUTH_COLS = {"cryoet": ["dice", "obj_f1"], "placenta": ["dice", "dice_bg"]}
-
-
 def volume_table(volume: str):
-    g = df[df["volume"] == volume]
-    t = TRUTH_COLS[g["dataset"].iloc[0]]
-    cols = ["pred_id", "dup_of", *t, "agreement", *STRUCT]
-    g = g[cols].sort_values("dice", ascending=False)
-    fmt = {c: "{:.3f}" for c in cols if c not in {"pred_id", "dup_of"}}
-    fmt |= {c: "{:.0f}" for c in ["n_components", "n_objects", "n_fragments", "n_tiny", "n_holes"]}
-    return (g.style.hide(axis="index").format(fmt)
-            .background_gradient(cmap="Greens", subset=t)
-            .background_gradient(cmap="Blues", subset=["agreement", *STRUCT])
-            .set_caption(volume))
+    g = feats[feats["volume"] == volume]
+    cols = ["pred_id", *STRUCT, "contrast"]
+    fmt = {c: "{:.3f}" for c in cols if c != "pred_id"} | {c: "{:.0f}" for c in COUNTS}
+    return (g[cols].sort_values("pred_id").style.hide(axis="index").format(fmt)
+            .background_gradient(cmap="Blues", subset=cols[1:]).set_caption(volume))
 
 
-for v in sorted(df["volume"].unique()):
+EXAMPLES = {d: sorted(set(feats.loc[feats["dataset"] == d, "volume"]) - set(gt_rois(d)))[0]
+            for d in ("cryoet", "placenta")}
+for v in EXAMPLES.values():
     display(volume_table(v))
 
 # %% [markdown]
-# What to look for in the tables:
-# - **Cryo-ET**: in every volume two rows stand out with several hundred fragments and hundreds of holes
-#   (CryoET008: 376 and 106). The others have about 100 fragments and no holes. The two outliers are not
-#   the worst predictions; in CryoET030 one of them (325) is the best by object F1.
-# - **Placenta**: `largest_share` is above 0.997 everywhere: the tissue is one piece in every prediction,
-#   so counting fragments says nothing. The duplicate pairs (WL011 35=73, WL019 17=30) have about
-#   410 000 holes and a low background Dice: a porous kind of prediction.
-
-# %% [markdown]
-# ## 2. Two kinds of prediction
+# ## 2. Two kinds of prediction, in every ROI
 #
-# Each dot is a prediction, its true quality on the y axis and its fragment count on the x axis (log scale).
-# If fragments were errors, the dots would fall from left to right. Instead they form two groups per
-# volume, clean (few fragments, no holes) and speckled (many of both), and within each group the
-# fragment count barely relates to quality. The counts tell the kind of model apart, not good from bad.
+# Each dot is one prediction: its fragment count against its hole count, both on a log scale (+1 so that zero
+# shows). A prediction is called **speckled** when it has more than 10 times the median hole count of its ROI,
+# plus 100. That rule uses nothing but the masks of the ROI.
 
 # %%
+med = feats.groupby("volume")["n_holes"].transform("median")
+feats["speckled"] = feats["n_holes"] > 10 * med + 100
+
 fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
-for ax, (dataset, metric) in zip(axes, [("cryoet", "obj_f1"), ("placenta", "dice_bg")]):
-    g = df[df["dataset"] == dataset]
-    for v, gv in g.groupby("volume"):
-        speckled = gv["n_holes"] > 100 if dataset == "cryoet" else gv["n_holes"] > 100_000
-        line = ax.plot(gv["n_fragments"] + 1, gv[metric], "o", alpha=0.0)[0]  # one colour per volume
-        c = line.get_color()
-        ax.scatter(gv.loc[~speckled, "n_fragments"] + 1, gv.loc[~speckled, metric], color=c, label=v)
-        ax.scatter(gv.loc[speckled, "n_fragments"] + 1, gv.loc[speckled, metric], color=c, marker="x", s=70)
-    ax.set_xscale("log")
-    ax.set_xlabel("n_fragments + 1")
-    ax.set_ylabel(metric)
-    ax.set_title(f"{dataset}: dots = clean, crosses = speckled (many holes)")
-    ax.legend(fontsize=8)
+for ax, (dataset, g) in zip(axes, feats.groupby("dataset")):
+    for flag, colour, name in [(False, "#257de0", "clean"), (True, "#f47230", "speckled")]:
+        s = g[g["speckled"] == flag]
+        ax.scatter(s["n_fragments"] + 1, s["n_holes"] + 1, s=18, alpha=0.6, color=colour, label=f"{name} ({len(s)})")
+    ax.set(xscale="log", yscale="log", xlabel="n_fragments + 1", ylabel="n_holes + 1",
+           title=f"{dataset}: {g['volume'].nunique()} ROIs, {len(g)} predictions")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False)
 fig.tight_layout()
+plt.show()
+
+per_roi = feats.groupby(["dataset", "volume"])["speckled"].sum().groupby("dataset").value_counts().unstack(fill_value=0)
+per_roi.columns = [f"ROIs with {c} speckled" for c in per_roi.columns]
+display(per_roi)
 
 # %% [markdown]
-# ## 3. How well each feature ranks, per volume
+# **What it shows.** Cryo-ET splits into two groups with an empty gap between them: 94 speckled predictions with
+# 200 to 5000 holes, and 282 clean ones with fewer than 30. Every one of the 47 ROIs has exactly 2 speckled
+# predictions out of 8. Placenta has 1 to 4 porous predictions per ROI (43 of 196), with about 10 000 to 400 000
+# holes. A split this regular is the recipe used to make the predictions, not something a set of real models
+# would show. So these counts recognise how a prediction was made; they do not measure how good it is.
+
+# %% [markdown]
+# ## 3. Do the features only measure size?
 #
-# Spearman rho between the feature (turned the right way round, using its expected direction) and the
-# ground-truth quality, within each volume, from `scripts/evaluate.py`. +1 = perfect ranking, 0 = no
-# relation, negative = ranks backwards. A dot marks a volume where the feature's top pick is truly the best.
-# `agreement` is the baseline; no structure feature comes close to it.
+# "Bigger is better" wins on this data and fails on real models (`docs/HANDOFF_3D.md`, section 6). So for each
+# feature, within each ROI, the Spearman correlation with `fg_fraction`, then the median over the ROIs. Close
+# to +1 or -1 means the feature mostly says how big the mask is.
 
 # %%
-fig, axes = plt.subplots(2, 2, figsize=(14, 11), gridspec_kw={"wspace": 0.45})
-for ax, (dataset, metric) in zip(axes.ravel(), [("cryoet", "dice"), ("cryoet", "obj_f1"),
-                                        ("placenta", "dice"), ("placenta", "dice_bg")]):
-    e = evals[(evals["dataset"] == dataset) & (evals["metric"] == metric)]
-    rho = e.pivot(index="method", columns="volume", values="rho")
-    top = e.pivot(index="method", columns="volume", values="top1").astype(bool)
-    order = rho.mean(axis=1).sort_values(ascending=False).index
-    rho, top = rho.loc[order], top.loc[order]
-    im = ax.imshow(rho.values, cmap="RdBu", vmin=-1, vmax=1, aspect="auto")
-    for i in range(rho.shape[0]):
-        for j in range(rho.shape[1]):
-            ax.text(j, i, f"{rho.values[i, j]:+.2f}" + (" *" if top.values[i, j] else ""), ha="center",
-                    va="center", fontsize=7)
-    ax.set_xticks(range(rho.shape[1]), [c.replace("CryoET", "") for c in rho.columns], fontsize=8)
-    ax.set_yticks(range(rho.shape[0]), order, fontsize=8)
-    ax.set_title(f"{dataset}, by {metric}", fontsize=10)
-fig.colorbar(im, ax=axes, shrink=0.5, label="Spearman rho (* = top pick is the best)")
+def size_link(g):
+    return g[STRUCT + ["contrast"]].corrwith(g["fg_fraction"], method="spearman")
+
+
+link = feats.groupby(["dataset", "volume"]).apply(size_link).groupby("dataset").median().T.drop("fg_fraction")
+display(link.style.format("{:+.2f}").background_gradient(cmap="RdBu", vmin=-1, vmax=1))
 
 # %% [markdown]
-# ## 4. Error maps: what gets flagged
+# **What it shows.** In cryo-ET, `contrast` is almost only a size measure (-0.93): the smaller the mask, the
+# higher its contrast, because a thin ring on dark membrane is darker on average than a thick one. `obj_size_cv`,
+# `n_holes` and `frag_voxel_share` also follow size (about +/-0.7), partly because the speckled predictions are
+# always the 2nd to 4th largest of the 8. In placenta every feature follows size a little (0.2 to 0.5), none strongly.
+
+# %% [markdown]
+# ## 4. Error maps over the image
 #
-# `fragment_map` marks voxels in pieces smaller than the threshold (brighter = smaller piece) and voxels in
-# enclosed holes. Shown on the slice with the most flagged voxels, for a speckled (CryoET008/106) and a clean
-# (CryoET008/293) prediction, with the ground truth for comparison.
+# `fragment_map` marks voxels in pieces below the threshold and voxels in enclosed holes. Shown over the image,
+# for the most speckled and the cleanest prediction of the same ROI, in ROIs without GT. Both panels show the
+# **same slice and the same 128 x 128 window**: the slice and window where the speckled prediction has the most
+# flagged voxels. Each voxel is drawn as one square, because most flagged pieces are a few voxels across and
+# vanish when a whole 512 x 512 slice is shrunk to fit. Top row: the image and the prediction (yellow). Bottom
+# row: the flagged voxels, red = in a hole, orange = in a fragment.
 #
-# Note: cryo-ET vesicles are hollow rings. A whole small vesicle can stay under 500 voxels, so it gets
-# flagged as a fragment although it is real (look for a full ring in the right-hand panels).
+# Placenta volumes are too large for a full map in memory, so there the map is computed on a slab of 33
+# slices around the middle: pieces cut by the slab edge look smaller there than they are.
 
 # %%
-roi = load_roi("cryoet", "CryoET008")
-image, gt = roi.image(), roi.gt()
-for pid in (106, 293):
-    mask = roi.prediction(pid)
-    emap = fragment_map(mask, 500)
-    z = int((emap > 0).sum(axis=(1, 2)).argmax())
-    fig, ax = plt.subplots(1, 4, figsize=(18, 4.8))
-    img = np.asarray(image[z], dtype=np.float32)
-    ax[0].imshow(img, cmap="gray"); ax[0].set_title(f"image, slice {z}")
-    ax[1].imshow(gt[z], cmap="gray"); ax[1].set_title("ground truth")
-    ax[2].imshow(mask[z], cmap="gray"); ax[2].set_title(f"prediction {pid}")
-    ax[3].imshow(img, cmap="gray")
-    ax[3].imshow(np.ma.masked_equal(emap[z], 0), cmap="autumn_r", vmin=0, vmax=1)
-    ax[3].contour(mask[z], levels=[0.5], colors="cyan", linewidths=0.4)
-    ax[3].set_title("flagged (red-yellow) over prediction outline (cyan)")
-    for a in ax:
-        a.axis("off")
-    fig.suptitle(f"CryoET008 prediction {pid}: {int((emap > 0).sum())} flagged voxels in the volume")
-    fig.tight_layout(rect=(0, 0, 1, 0.95))
+WINDOW = 128
+
+
+def show_maps(dataset, volume, slab=None):
+    g = feats[feats["volume"] == volume]
+    picks = [g.loc[g["n_holes"].idxmax(), "pred_id"], g.loc[g["n_holes"].idxmin(), "pred_id"]]
+    roi = load_roi(dataset, volume)
+    lo, hi = (0, None) if slab is None else (roi.image().shape[0] // 2 - slab, roi.image().shape[0] // 2 + slab + 1)
+    image = np.asarray(roi.image()[lo:hi], dtype=np.float32)
+
+    def flagged(pid):
+        """Mask, and a map with 1 = fragment voxel, 2 = hole voxel."""
+        mask = np.array(roi.prediction(pid)[lo:hi])
+        hit = fragment_map(mask, SMALL[dataset]) > 0
+        kind = np.where(hit & mask, 1, np.where(hit, 2, 0)).astype(np.uint8)  # fragments are foreground, holes not
+        return mask, kind
+
+    shown = [flagged(pid) for pid in picks]
+    # slice and window: where the speckled prediction has the most flagged voxels
+    k0 = shown[0][1] > 0
+    z = int(k0.sum(axis=(1, 2)).argmax())
+    density = ndi.uniform_filter(k0[z].astype(np.float32), WINDOW)
+    half = WINDOW // 2
+    y, x = np.unravel_index(density[half:-half, half:-half].argmax(), (density.shape[0] - WINDOW, density.shape[1] - WINDOW))
+    win = (slice(y, y + WINDOW), slice(x, x + WINDOW))
+
+    sl = image[z][win]
+    colours = ListedColormap(["#f47230", "#c0392b"])
+    fig, axes = plt.subplots(2, 2, figsize=(11, 11))
+    for col, (pid, (mask, kind)) in enumerate(zip(picks, shown)):
+        row = g[g["pred_id"] == pid].iloc[0]
+        for ax in axes[:, col]:
+            ax.imshow(sl, cmap="gray", vmin=np.percentile(sl, 1), vmax=np.percentile(sl, 99), interpolation="nearest")
+            ax.axis("off")
+        axes[0, col].imshow(np.ma.masked_equal(mask[z][win], 0), cmap=ListedColormap(["#ffd400"]), alpha=0.45,
+                            interpolation="nearest")
+        axes[1, col].imshow(np.ma.masked_equal(kind[z][win], 0), cmap=colours, vmin=1, vmax=2, interpolation="nearest")
+        n_frag, n_hole = int((kind[z][win] == 1).sum()), int((kind[z][win] == 2).sum())
+        axes[0, col].set_title(f"{volume} prediction {pid}\n{row.n_fragments:.0f} fragments, {row.n_holes:.0f} holes "
+                               "in the volume", fontsize=10)
+        axes[1, col].set_title(f"in this window: {n_frag} fragment voxels, {n_hole} hole voxels", fontsize=10)
+    fig.suptitle(f"slice {z + lo}, window y {y}-{y + WINDOW}, x {x}-{x + WINDOW}")
+    fig.tight_layout()
+    plt.show()
+
+
+show_maps("cryoet", EXAMPLES["cryoet"])
+show_maps("placenta", EXAMPLES["placenta"], slab=16)
 
 # %% [markdown]
-# ## 5. FIB-SEM: do the same features find the proofread label?
+# **What the maps show** (one window of one slice each, so an illustration, not a proof).
+# - Cryo-ET (CryoET001): both predictions label the same rings; the speckled one (352) draws them thicker and
+#   ragged. Its flagged voxels are of two kinds: specks inside and between the vesicles, which sit on nothing in
+#   the image (noise), and a cut arc of a real vesicle wall at the top right, on the dark membrane, which is
+#   flagged in the clean prediction too. So a fragment is sometimes an error and sometimes a real piece of
+#   vesicle; only the image tells which.
+# - Placenta (WL001): the flagged fragments of the porous prediction 55 are islands of "tissue" in the smooth
+#   intervillous space, which the image shows to be wrong. Its holes are pinholes: the median hole is a single
+#   voxel, about 1000 per slice, salt-and-pepper noise rather than a model mistake. The count misses something
+#   the image shows: 55 covers the bright structure at the bottom, which the clean prediction 12 only partly
+#   labels.
 #
-# For each of the 676 labels (169 images x 4 slots), the structure features of each class (1 GIS,
+# ## 5. What this means for the ranking
+#
+# 1. **Flags, not a ranking.** The counts reliably find speckled and porous predictions, but they cannot say
+#    whether a piece is right: a fragment can be a real small vesicle, a hole can be a real gap. Only the image
+#    can say that.
+# 2. **Where they fit next to the image scores.**
+#    - Placenta: sam's edge score already puts the porous masks last (WL011 035 and WL019 017, the masks with
+#      about 400 000 holes). The flag adds nothing to the ranking there; it stays useful in the review queue.
+#    - Cryo-ET: the gap the image scores leave is merged vesicles, which the wall-profile circle fit rejects.
+#      `obj_size_cv` and `largest_share` point at merges, but they also follow size, so they need an image check
+#      before they can be trusted.
+#    - FIB-SEM (section 6): no image score exists yet, so the structure features are one of the inputs of T013,
+#      next to the T011 checks.
+# 3. **How to combine.** Use them as a penalty or a tie-break after the image scores ("speckled: push down, and
+#    show it to a person"), not as a weighted term: a learned weight would learn the recipe above.
+# 4. **The link to the image, next.** In cryo-ET, a fragment on a strong ring from sam's ring search
+#    (`notebooks/sam/07_cryoet_lost_vesicles`) is a small vesicle, and one with no ring is noise; a large object
+#    with several rings inside it is a merge. This needs the ring search moved from sam's notebook into `src/`,
+#    which waits for sam.
+
+# %% [markdown]
+# ## 6. FIB-SEM: do the same features find the proofread label?
+#
+# FIB-SEM is different: `key.csv` comes with the data and says which of the four labels of an image is the
+# proofread one, so it is training information we are allowed to use (the hidden test set is another 169
+# images). For each of the 676 labels (169 images x 4 slots), the structure features of each class (1 GIS,
 # 2 lamella, 3 cracks and holes, 4 vacuum; fragments below 50 pixels), cached after the first run (about
 # 40 s). Then a simple test per feature: in each image, pick the slot with the highest (or lowest) value
 # and count how often it is the proofread one. Chance is 25%.
@@ -240,8 +296,7 @@ display(res.head(10).style.hide(axis="index").format({"accuracy": "{:.1%}"})
 
 # %%
 fig, ax = plt.subplots(1, 2, figsize=(12, 4))
-med = fib.groupby("image_id")["c4_fg_fraction"].transform("median")
-fib["vacuum_vs_median"] = fib["c4_fg_fraction"] - med
+fib["vacuum_vs_median"] = fib["c4_fg_fraction"] - fib.groupby("image_id")["c4_fg_fraction"].transform("median")
 fib["gis_vs_median"] = fib["c1_fg_fraction"] - fib.groupby("image_id")["c1_fg_fraction"].transform("median")
 for a, col, title in [(ax[0], "vacuum_vs_median", "vacuum share minus the image's median"),
                       (ax[1], "gis_vs_median", "GIS share minus the image's median")]:
@@ -250,5 +305,25 @@ for a, col, title in [(ax[0], "vacuum_vs_median", "vacuum share minus the image'
     a.axhline(0, color="grey", lw=0.5)
     a.set_title(title)
 fig.tight_layout()
-display(fib.groupby("source")[["c1_fg_fraction", "c4_fg_fraction", "c3_n_components"]].median()
-        .style.format("{:.4f}"))
+plt.show()
+
+# %% [markdown]
+# ## 7. Last check against the ground truth
+#
+# Kept short on purpose. These 7 volumes (5 cryo-ET, 2 placenta) have 8-10 predictions each, the predictions
+# are damaged copies of their GT, and the cryo-ET GT leaves out real vesicles. Nothing above was chosen from
+# these numbers, and nothing should be tuned on them: they only say whether a feature runs backwards.
+# `rho` is the Spearman correlation with the GT Dice within a volume, averaged over the volumes; `top1` counts
+# the volumes where the feature's first pick is the best one.
+
+# %%
+ev = pd.read_csv(paths.results("eval", "eval_features.csv"))
+ev = ev[ev["metric"] == "dice"]
+check = ev.groupby(["dataset", "method"]).agg(rho=("rho", "mean"), top1=("top1", "sum"), volumes=("top1", "size"))
+display(check["rho"].unstack("dataset").join(check["top1"].unstack("dataset").add_suffix(" top1"))
+        .sort_values("cryoet", ascending=False).style.format("{:+.2f}", subset=["cryoet", "placenta"]))
+
+# %% [markdown]
+# It agrees with the sections above and changes nothing in them. No structure feature ranks well in both datasets
+# or picks the best prediction in more than 1 volume of 5. The one high value, `fg_fraction` on placenta (+0.74),
+# is the bigger-is-better trap of section 3.

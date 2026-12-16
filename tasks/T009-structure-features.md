@@ -2,61 +2,55 @@
 id: T009
 title: "Structure features: components, fragments, holes, foreground fraction"
 owner: max
-status: doing
+status: done
 branch: max/T009-structure-features
 depends: [T007]
 ---
 
 ## Goal
 Cheap structure checks that work on every dataset (3D and FIB-SEM 2D): number of components, small fragments,
-holes, foreground fraction. Old id C7.
+holes, foreground fraction. Each one scores a prediction from its own mask, without the ground truth and without
+the other predictions. Old id C7.
 
 ## Done when
 - The features live in `src/hack/features/structure.py` and work on 2D and 3D masks; `compute_features.py` uses them.
-- `evaluate.py` results for each feature on the 7 ground-truth volumes, by Dice, background Dice and object F1.
-- An error map of small fragments for one prediction.
-- A short note of where each feature helps, and where it only reflects how the predictions were made
-  (speckled predictions, "bigger is better").
+- They are computed on every ROI and described without the ground truth: what they find, whether they only measure
+  size, what their error map shows over the image (`notebooks/max/05_structure_features`).
+- An error map of small fragments and holes for one prediction.
+- A short note of where they fit next to the image scores, with the ground truth only as a last check.
 
 ## Notes
-- The first versions in `compute_features.py` (`n_components`, `small_frag_share`) are close to noise on cryo-ET
-  (best mean rho 0.33): count fragments per size class and holes, and label once per mask (placenta takes 35 s per ROI).
+- 2026-12-16: `agreement` (mean Dice with the other predictions) is removed from `compute_features.py` and the
+  notebook: the organisers do not want the predictions combined. `evaluate.py` now says it is a last check, not
+  something to tune on.
 - T013 reuses these features on FIB-SEM.
 
 ## Results (2026-12-16)
 Code: `src/hack/features/structure.py` (`structure_features`, `class_structure_features` for multi-class 2D labels,
-`fragment_map`), used by `scripts/compute_features.py`; `scripts/fragment_map.py` writes the error map
-(`results/max/errormaps/fragments/<volume>_pred_<id>.tif` and a PNG). Each mask is labelled once for the
-foreground and once for the background: about 0.5 s per cryo-ET prediction and 3 s per placenta prediction.
-Fragment threshold: 500 voxels (cryo-ET), 1000 (placenta), 50 pixels (FIB-SEM test below).
+`fragment_map`), used by `scripts/compute_features.py` (all 67 ROIs: `results/<user>/features/features.parquet`,
+about 40 min, mostly placenta); `scripts/fragment_map.py` writes one error map as TIFF and PNG. Fragment threshold:
+500 voxels (cryo-ET), 1000 (placenta), 50 pixels (FIB-SEM).
 
-Mean Spearman rho over the ground-truth volumes (`scripts/evaluate.py`), agreement for reference:
+What they show, without the ground truth (notebook 05, sections 1-5):
+- They recognise how a prediction was made, not how good it is. Every one of the 47 cryo-ET ROIs has exactly 2
+  speckled predictions out of 8 (200-5000 holes, against fewer than 30 for the others, with an empty gap between).
+  Placenta has 1-4 porous predictions per ROI (43 of 196, about 10 000-400 000 holes).
+- They cannot say whether a piece is right. In cryo-ET a fragment is sometimes a speck on nothing (noise) and
+  sometimes a cut arc of a real vesicle wall (CryoET001, same window in both predictions). In placenta the
+  fragments are islands of "tissue" in the smooth intervillous space, and the holes are single-voxel pinholes
+  (median hole size 1 voxel, about 1000 per slice): salt-and-pepper noise.
+- Several follow size: `contrast` in cryo-ET almost entirely (-0.93 with foreground fraction), `obj_size_cv`,
+  `n_holes` and `frag_voxel_share` about +/-0.7 (speckled predictions are always the 2nd-4th largest of 8).
+- Next to the image scores: in placenta sam's edge score already ranks the porous masks last, so the flag adds
+  nothing to the ranking. In cryo-ET they point at merged vesicles, the one error the wall profile cannot see, but
+  need an image check first. On FIB-SEM they are one input of T013: "least vacuum" picks the proofread label in 47%
+  of images (chance 25%), "least GIS" 40%, the rest 36% or less. Those two rules sort out particular models, so T013
+  must test them with one model held out.
+- Use: flags for the review queue, and a penalty or tie-break after the image scores, not a weighted term.
 
-| feature | cryo-ET Dice | cryo-ET obj F1 | placenta Dice | placenta bg Dice |
-|---|---|---|---|---|
-| agreement (baseline) | 0.82 | 0.62 | 0.63 | 0.77 |
-| n_objects | 0.39 | 0.26 | 0.20 | 0.01 |
-| n_holes | 0.34 | 0.12 | -0.36 | 0.15 |
-| frag_share | 0.33 | 0.01 | -0.02 | 0.11 |
-| hole_voxel_share | 0.32 | 0.11 | 0.19 | 0.35 |
-| fg_fraction | 0.15 | -0.01 | 0.74 | 0.13 |
-| largest_share | -0.27 | -0.20 | 0.05 | 0.04 |
+Last check against the ground truth (section 7): no structure feature ranks well in both datasets or picks the best
+in more than 1 of 5 cryo-ET volumes; the one high value (`fg_fraction`, placenta, +0.74) is the size trap.
 
-No structure feature comes near agreement; none picks the best prediction in more than 1 of 5 volumes.
-
-Where they help, and where they only show how the predictions were made:
-- The fragment and hole counts mostly tell the model families apart. In every cryo-ET volume two predictions
-  (e.g. 008: 376 and 106; 030: 325 and 24) have 400-1100 fragments and 700-1500 holes (pores in the vesicle
-  walls), the others about 120 and 0. They are not the worst: 030/325 is the best by object F1. Within a
-  family the counts carry little. Useful as a flag ("speckled output, check it"), not as a ranker.
-- Cryo-ET vesicles are hollow rings, and a small whole vesicle falls under 500 voxels, so `n_fragments`
-  also counts real small vesicles (visible in the error map of 008/293). Do not read every fragment as an error.
-- `n_objects` (more vesicles found) is the best structure feature on cryo-ET Dice (0.71 on 020, 0.62 on 030),
-  but it is "more is better" again, and merged or spurious objects count too.
-- Placenta: the tissue is one piece in every prediction (`largest_share` above 0.997), so fragments are noise.
-  The duplicate pairs 35=73 (WL011) and 17=30 (WL019) carry about 410 000 holes, a porous family with low
-  background Dice. `fg_fraction` (0.74 on Dice) is the bigger-is-better trap; it drops to 0.13 on background Dice.
-- FIB-SEM (676 labels, 38 s, classes 1-4): labels are clean (median one component per class, no holes) and the
-  counts pick the proofread slot at 30-31%, near the 25% chance. The best single rule is "least vacuum"
-  (`c4_fg_fraction` lowest: 47%), then "least GIS" (40%): the models seem to over-predict those classes. That is
-  a property of these three models, not of a good label; T013 must test it with one model held out.
+Follow-up, waiting for sam: check fragments and large objects against the rings from his ring search
+(`notebooks/sam/07_cryoet_lost_vesicles`). A fragment on a strong ring is a small vesicle, one without is noise, and
+an object holding several rings is a merge. Needs the ring search in `src/`.

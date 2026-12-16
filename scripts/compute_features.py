@@ -4,14 +4,14 @@ Writes one row per prediction to `results/<user>/features/features.parquet` (or 
 when only some ROIs are run). Columns: `dataset, volume, pred_id, file, dup_of`, then one column per feature.
 `dup_of` is the smallest pred_id with identical content (itself if unique).
 
-Features never look at the ground truth; `scripts/evaluate.py` judges them against it.
+Every feature scores one prediction from its own mask and the image: it never looks at the ground truth,
+nor at the other predictions of the ROI (the organisers do not want the predictions combined, so there is
+no agreement score). `dup_of` only marks identical files, so that ties can be broken later.
 
-Three kinds of feature:
+Two kinds of feature:
 - structure features (`hack.features.structure`): components, fragments per size class, holes, foreground
   fraction, from one labelling of the mask. Their directions come from `structure.DIRECTION`.
 - `MASK_FEATURES`: computed from the image and one mask, `fn(image, mask, dataset) -> float`.
-- `agreement`: mean Dice with the other predictions of the ROI, duplicates counted once and never compared
-  with themselves. A baseline only: the organisers do not want the predictions combined.
 
 Each feature declares `higher_is_better` (+1 or -1). The directions are stored in the parquet metadata
 (key `hack_direction`) so that evaluate.py ranks each feature the right way round. To add a feature, add
@@ -56,38 +56,22 @@ def contrast(image, mask, dataset):
 MASK_FEATURES: dict[str, tuple[Callable, int]] = {
     "contrast": (contrast, +1),
 }
-DIRECTION = structure.DIRECTION | {name: d for name, (_, d) in MASK_FEATURES.items()} | {"agreement": +1}
-
-
-def _packed_dice(a: np.ndarray, b: np.ndarray, na: int, nb: int) -> float:
-    denom = na + nb
-    return 1.0 if denom == 0 else 2 * int(np.bitwise_count(a & b).sum()) / denom
+DIRECTION = structure.DIRECTION | {name: d for name, (_, d) in MASK_FEATURES.items()}
 
 
 def roi_features(dataset: str, volume: str) -> list[dict]:
     roi = load_roi(dataset, volume)
     image = roi.image()
-    rows, packed, counts, first_of = [], {}, {}, {}
+    rows, first_of = [], {}
     for pid, mask in roi.predictions():
-        row = {"dataset": dataset, "volume": volume, "pred_id": pid, "file": roi.pred_paths[pid].name, "dup_of": pid}
+        row = {"dataset": dataset, "volume": volume, "pred_id": pid, "file": roi.pred_paths[pid].name}
+        digest = hashlib.sha1(np.packbits(mask).tobytes()).hexdigest()
+        row["dup_of"] = first_of.setdefault(digest, pid)
         row |= structure.structure_features(mask, SMALL[dataset])
         for name, (fn, _) in MASK_FEATURES.items():
             row[name] = fn(image, mask, dataset)
-        bits = np.packbits(mask)  # 8x smaller: 10 placenta masks fit in about 170 MB
-        digest = hashlib.sha1(bits.tobytes()).hexdigest()
-        row["dup_of"] = first_of.setdefault(digest, pid)
-        packed[pid], counts[pid] = bits, int(mask.sum())
         rows.append(row)
         del mask
-
-    unique = sorted(set(first_of.values()))
-    for row in rows:
-        others = [q for q in unique if q != row["dup_of"]]
-        p = row["dup_of"]
-        row["agreement"] = (
-            float(np.mean([_packed_dice(packed[p], packed[q], counts[p], counts[q]) for q in others]))
-            if others else np.nan
-        )
     return rows
 
 
