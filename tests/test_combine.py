@@ -74,3 +74,11 @@ def test_equal_rank_and_spectral():
     assert ((s >= 0) & (s <= 1)).all()
     w = cc.spectral_weights(orig, min_pairs=5)
     assert w.index[-1] == "q_noise" or abs(w["q_noise"]) < max(abs(w["q_edge"]), abs(w["q_texture"]))
+
+
+def test_wrong_image_paired_with_volume_median():
+    d = pd.DataFrame({"dataset": "x", "volume": ["v", "v", "v"], "pred_id": ["A", "B", "w/A"],
+                      "copy_kind": ["original", "original", "wrong_image"], "target": [1, 1, 0]})
+    # originals 0.6 and 0.8 -> median 0.7; the wrong-image copy scores 0.5, below it
+    assert cc.pair_accuracy(d, np.array([0.6, 0.8, 0.5])) == 1.0
+    assert cc.pair_accuracy(d, np.array([0.6, 0.8, 0.9])) == 0.0

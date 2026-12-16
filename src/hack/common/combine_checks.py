@@ -35,10 +35,20 @@ def _keys(df: pd.DataFrame) -> list[str]:
 
 
 def pair_accuracy(copies: pd.DataFrame, score: np.ndarray) -> float:
-    """Mean over predictions of the share of their target-0 copies scored below their original."""
+    """Mean over predictions of the share of their target-0 copies scored below their original.
+
+    A copy with no original of its own (`wrong_image`: its pred_id names the source label, "<volume>/<pred_id>")
+    is compared with the median original score of the volume it was put on."""
     d = copies.assign(_s=score)
-    orig = d[d["copy_kind"] == "original"].groupby(_keys(d))["_s"].first().rename("_o")
-    bad = d[d["target"] == 0].join(orig, on=_keys(d), how="inner")
+    o = d[d["copy_kind"] == "original"]
+    orig = o.groupby(_keys(d))["_s"].first().rename("_o")
+    bad = d[d["target"] == 0].join(orig, on=_keys(d), how="left")
+    if "volume" in d and bad["_o"].isna().any():
+        vol_keys = [k for k in ("dataset", "volume") if k in d]
+        med = o.groupby(vol_keys)["_s"].median().rename("_m")
+        bad = bad.join(med, on=vol_keys)
+        bad["_o"] = bad["_o"].fillna(bad["_m"])
+    bad = bad.dropna(subset=["_o"])
     if bad.empty:
         return np.nan
     win = (bad["_o"] > bad["_s"]) + 0.5 * (bad["_o"] == bad["_s"])
