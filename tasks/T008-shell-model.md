@@ -13,7 +13,8 @@ a membrane along it? Old id C4.
 
 A first version exists: one circle per object and per slice, not a 3D shell. It is in
 `src/hack/features/cryoet_wall.py`, explained in `notebooks/sam/06_cryoet_wall_profile` and `07_cryoet_lost_vesicles`,
-and used in the global score (T010). This file lists its challenges and what is left to do.
+and used in the global score (T010). This file describes it, lists its challenges and what is left to do. The contrast
+under the label (`precision`) is in T006.
 
 ## Done when
 - Per prediction: the share of objects that fail the fit, for all 47 tomograms.
@@ -22,6 +23,17 @@ and used in the global score (T010). This file lists its challenges and what is 
 - One last check on the 5 GT tomograms, with the method fixed beforehand.
 
 ## Notes
+### First version (moved from T010, 2026-12-16)
+A circle is fitted to each object of 500 voxels or more, in each slice. It is kept if the radius is between 7 and 22
+voxels and the label stays close to the circle (`MAX_RESIDUAL`, 2.5 voxels). Three features of the score in T010 come
+from this shape model, all higher when better:
+- **`completeness`**: how much of the dark wall along the fitted circles is labelled. It sees cut arcs.
+- **`thickness`**: how much of the width of the dark line the label fills. It sees peeled rims.
+- **`vesicle_recall`**: share of the strong dark rings of the image that have a label. It sees lost vesicles. The rings
+  come from a search of the image with a ring template (radii 8 to 20 voxels), not from the label. T017 continues it.
+
+`scripts/cryoet_features.py` computes them for all 47 tomograms (about 20 minutes) without reading GT.
+
 ### Challenges (2026-12-16)
 Taken from the code and from the results in notebooks 06 and 07 and in T010. Nothing new was run.
 
