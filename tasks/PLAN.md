@@ -28,13 +28,13 @@ after it. Weights for combining features never come from the GT.
 | T002 | Consensus baseline as a script, first valid submission [C2] | sam | S | T007 | dropped: no agreement (organisers) |
 | T004 | Placenta image features: background and tissue texture, boundary on an edge [C6] | sam | M | T007 | done: edge is the placenta score, texture a warning |
 | T006 | Cryo-ET membrane contrast in a thin shell around each ring [C6] | sam | M | T007 | done: `precision` |
-| T008 | Vesicle shell model: fit per object, membrane along the shell [C4] | sam | M | T007 | first version merged: `completeness`, `thickness`, `vesicle_recall`; share of failed fits and 3D shell to do |
-| T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | two of T004/T006/T008/T009 | doing: equal-weight geometric mean merged for cryo-ET and placenta, see below |
+| T008 | Vesicle shell model: fit per object, membrane along the shell [C4] | sam | M | T007 | dropped after the first version, reasons in its task file; `completeness`, `thickness`, `vesicle_recall` are merged and stay in T010 |
+| T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | T004, T006, T008 (T009 optional) | doing: equal-weight geometric mean merged for cryo-ET and placenta, see below |
 | T009 | Structure features: components, fragments, holes, foreground fraction [C7] | max | S | T007 | done: flags, not a ranking |
 | T011 | FIB-SEM loader and rules: layer order, class appearance [C8] | max | M | T007 | doing |
 | T013 | FIB-SEM picker with group-wise and model-held-out validation [C9] | max | M | T009, T011 | todo |
 | T015 | Stress test: realistic damage of the ground truth [C3] | max | M | T007, T009 | todo |
-| T017 | Missed vesicles: search the image with the shell model, for the write-up [C5] | max | L | T008 | partly done: ring search in `notebooks/sam/07`, `vesicle_recall` in T008 |
+| T017 | Missed vesicles: search the image with the shell model, for the write-up [C5] | max | L | T008 | dropped: outside the main scope; the ring search in `notebooks/sam/07` stays in use as `vesicle_recall` |
 | T019 | Exploratory: learn what a vesicle looks like from its tomogram [C11] | max | M | T010 | todo, only once a submission exists |
 | T021 | Freeze: figures, video, Drive document, README (both) | max | M | T010, T013 | todo |
 
@@ -57,10 +57,10 @@ flowchart LR
     T005[T005 drop 1.26]
     T003 --> T007[T007 skeleton]
 
-    T007 --> T004[T004 placenta texture, edges]
+    T007 --> T004[T004 placenta edge score]
     T007 --> T006[T006 cryo-ET membrane contrast]
-    T007 --> T008[T008 shell model]
-    T007 --> T009[T009 structure features]
+    T007 --> T008[T008 vesicle shell model, first version only]
+    T007 --> T009[T009 structure flags]
     T007 --> T011[T011 FIB-SEM loader, rules]
 
     T009 --> T013[T013 FIB-SEM picker]
@@ -72,24 +72,33 @@ flowchart LR
     T004 --> T010[T010 combine 3D]
     T006 --> T010
     T008 --> T010
-    T009 --> T010
+    T009 -.->|flags, not in the score yet| T010
+    T008 -.->|fitted circles| T006
 
     T010 --> T021[T021 freeze: figures, video, doc]
     T013 --> T021
 
     classDef done fill:#d9d9d9,stroke:#555,color:#111
     classDef review fill:#ffffff,stroke:#111,stroke-width:3px,color:#111
+    classDef dropped fill:#ffffff,stroke:#999,stroke-dasharray:5 5,color:#777
     classDef max fill:#111111,stroke:#111,color:#fff
     classDef sam fill:#ff4a1c,stroke:#ff4a1c,color:#fff
     class T001,T003,T005,T007,T004,T006,T009 done
     class T011 review
-    class T013,T015,T017,T019,T021 max
-    class T008,T010 sam
+    class T013,T015,T019,T021 max
+    class T010 sam
+    class T008,T017 dropped
 ```
 
 Grey: done. Thick outline: max, in progress. Black: max, to do. Orange: sam, not finished.
-T010 needs at least two of its inputs, not all of them. T002 (consensus) is dropped: the organisers do not want the
-predictions combined.
+Dashed outline: dropped.
+Solid arrow: needed. Dotted arrow: partial link, not a blocker.
+- T008 is dropped, but its first version is merged and T010 uses it, so T010 is not blocked.
+- T017 is dropped: outside the main scope.
+- T009 gives T010 flags (a possible penalty or tie-break), not a term of the score.
+- T006 reads its contrast scale along the circles fitted in T008.
+
+T002 (consensus) is dropped: the organisers do not want the predictions combined.
 
 ## Order of work
 
@@ -103,7 +112,7 @@ predictions combined.
    porous) act as a penalty or tie-break, not as a weighted term. T015 checks whether the scores survive realistic
    damage.
 4. **Freeze**, last 4 hours: T021. One run of `evaluate.py` as the last check, then no new methods, bug fixes only.
-   T017 and T019 only if time is left.
+   T019 only if time is left.
 
 ## Still open
 

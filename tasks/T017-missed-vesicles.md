@@ -2,10 +2,15 @@
 id: T017
 title: "Missed vesicles: search the image with the shell model"
 owner: max
-status: todo
+status: dropped
 branch: max/T017-missed-vesicles
 depends: [T008]
 ---
+
+## Dropped (2026-12-16)
+Outside the main scope: the task is to score the predictions, and finding vesicles that they miss was only meant for
+the write-up. The ring search already done (`notebooks/sam/07_cryoet_lost_vesicles`) stays in use as `vesicle_recall`
+in the global score (T010).
 
 ## Goal
 Find vesicles that a prediction, or every prediction, misses. For the write-up: the ground truth itself misses

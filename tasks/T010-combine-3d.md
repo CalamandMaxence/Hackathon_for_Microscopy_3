@@ -21,8 +21,8 @@ fitted, and the score needs one image and one prediction only, so it fits `score
 | cryo-ET | `completeness`, `thickness`, `vesicle_recall` | T008 |
 | placenta | `edge` alone; texture is a warning, outside the score | T004 |
 
-How each feature works, its tests and its limits are in those tasks. This file is only about combining them. T008 is still
-open, but the features used here are its first version, which is merged.
+How each feature works, its tests and its limits are in those tasks. This file is only about combining them. T008 is
+dropped, but its first version is merged, and the features used here come from it.
 
 ## Done when
 - `scripts/global_score.py` writes `scores.parquet` (CONTRACTS.md) for cryo-ET and placenta, without reading GT.
