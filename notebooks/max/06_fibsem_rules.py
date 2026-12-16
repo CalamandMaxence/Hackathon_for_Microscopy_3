@@ -760,3 +760,184 @@ print(down.loc[:, down.any()].round(2).to_string())
 # One caution for T013, from the printout under the figure: deleting cracks makes some crack values go down, because
 # checks 1 and 2 can only punish cracks that are there. A label that misses cracks looks cleaner on them, and checks
 # 5 and 6 must balance that.
+
+# %% [markdown]
+# ## 11. Checks 5-6: does the label follow the image?
+#
+# Checks 1-4 cannot see a boundary drawn a few pixels off, or a crack left out, as long as the layout stays valid
+# (section 10). Checks 5 and 6 compare the label with the image instead (`hack.features.fibsem_checks`):
+#
+# - **Check 6, boundaries on edges.** Class boundaries show up as edges in SEM images (section 3). At every boundary
+#   pixel, we look along the normal of the boundary, up to 160 nm each way, for the strongest grey-level change, and
+#   record how far it is. Per class pair: the median signed offset in nm (+ means the edge lies beyond the boundary,
+#   so the inside class is drawn too small), the mean absolute offset, the share of boundary pixels off by more than
+#   60 nm, and sam's edge ratio (notebook sam/05, section 8). The map is the boundary pixels that are off.
+# - **Check 5, class appearance.** Each class's local brightness is learned from the label itself, on a 400 nm scale,
+#   because brightness differs between images and drifts across the lamella (section 5). Near a boundary, a pixel
+#   whose value is closer to the neighbouring class's local level than to its own is suspect
+#   (`looks_<a>_as_<b>_nm2`). Inside the lamella, a pixel as dark as vacuum is a possible missed crack
+#   (`dark_lamella_nm2`), since cracks are as dark as vacuum. Pieces under 6 pixels are dropped as noise.
+#
+# First the case that motivated them: img_0012, where slot D draws too much GIS and misses most of the crack (as
+# read by eye in section 6). Below, the same corner of the image in all four slots.
+
+# %%
+IMG_GROUPS = {"boundary off the edge (check 6)": "#257de0",
+              "looks like the neighbouring class (check 5)": "#f47230",
+              "dark lamella, possible crack (check 5)": "#00b894"}
+
+
+def image_check_overlay(img: np.ndarray, maps: dict[str, np.ndarray], grow: int = 1) -> np.ndarray:
+    """Grey image with the suspect pixels of checks 5-6 painted (thickened by `grow` px), one colour per kind."""
+    rgb = np.repeat((display(img) * 255).astype(np.uint8)[..., None], 3, axis=2)
+    kinds = [maps["edges"] > 0, maps["appearance"] == 1, maps["appearance"] == 2]
+    for hit, colour in zip(kinds, IMG_GROUPS.values()):
+        if grow and hit.any():
+            hit = ndi.binary_dilation(hit, iterations=grow)
+        rgb[hit] = hex_rgb(colour)
+    return rgb
+
+
+f = F.load_fibsem("img_0012")
+grad = C.gradient(f.image, f.pixel_nm)
+rs, cs = crop_around(f.labels["A"] == F.CRACK, h=300, w=420)
+fig, axes = plt.subplots(2, 4, figsize=(20, 8.4))
+for col, s in enumerate(F.SLOTS):
+    lab = f.labels[s]
+    vals, maps = C.run_image_checks(lab, f.image, f.pixel_nm, grad)
+    axes[0, col].imshow(overlay(f.image[rs, cs], lab[rs, cs], alpha=0.45), interpolation="nearest")
+    axes[0, col].set_title(f"slot {s}: label", fontsize=10)
+    axes[1, col].imshow(image_check_overlay(f.image, maps)[rs, cs], interpolation="nearest")
+    axes[1, col].contour(lab[rs, cs], levels=[0.5, 1.5, 2.5, 3.5], colors="white", linewidths=0.4, alpha=0.7)
+    axes[1, col].set_title(f"dark lamella {vals['dark_lamella_nm2'] / 1e6:.2f} um2, GIS looks like lamella "
+                           f"{vals['looks_gis_as_lam_nm2'] / 1e6:.2f} um2\nlamella-GIS offset "
+                           f"{vals['edge_lam_gis_offset_nm']:+.0f} nm", fontsize=9)
+for a in axes.flat:
+    a.axis("off")
+fig.legend(handles=[Patch(color=c, label=n) for n, c in IMG_GROUPS.items()], loc="lower center", ncol=3)
+plt.tight_layout(rect=(0, 0.05, 1, 1))
+plt.show()
+
+# %% [markdown]
+# **Slot D stands out on the missing crack.** Its dark-lamella area (0.71 um2) is about twice that of slots A, B
+# and C (0.31 to 0.39 um2), and it sits exactly on the part of the dark crack that slot D leaves as lamella. In the
+# other slots the dark-lamella pixels are a thin rim along the crack, where the crack is drawn a little narrow. Slot D
+# also has the most GIS that looks like lamella (0.07 um2, against 0.00 to 0.04), which fits the GIS spilling over
+# the bottom of the lamella. The lamella-GIS offset is less telling here (-117, +13, -91, -91 nm): this corner holds
+# only a short stretch of that boundary, and the bright patch on the GIS at the right (charging, probably) makes
+# "looks like the neighbouring class" fire along it in all four slots.
+#
+# The same nine labels as in section 9, whole images.
+
+# %%
+fig, axes = plt.subplots(3, 3, figsize=(18, 13))
+for a, (iid, s) in zip(axes.flat, cases):
+    f = F.load_fibsem(iid)
+    lab = f.labels[s]
+    vals, maps = C.run_image_checks(lab, f.image, f.pixel_nm)
+    a.imshow(image_check_overlay(f.image, maps))
+    a.contour(lab, levels=[0.5, 1.5, 2.5, 3.5], colors="white", linewidths=0.4, alpha=0.7)
+    looks = sum(v for k, v in vals.items() if k.startswith("looks_"))
+    a.set_title(f"{iid} slot {s}, {f.pixel_nm:.0f} nm: looks-like {looks / 1e6:.2f} um2, dark lamella "
+                f"{vals['dark_lamella_nm2'] / 1e6:.2f} um2", fontsize=9)
+    a.axis("off")
+fig.legend(handles=[Patch(color=c, label=n) for n, c in IMG_GROUPS.items()], loc="lower center", ncol=3)
+plt.tight_layout(rect=(0, 0.03, 1, 1))
+plt.show()
+
+# %% [markdown]
+# What the nine labels show:
+# - **Check 6** marks short stretches of boundary only (thin blue lines), mostly where the lamella meets the walls.
+#   Its values are per class pair, so they matter as features more than as a review map.
+# - **"Looks like the neighbouring class"** fires along the lamella-GIS boundary wherever the lamella glows next to
+#   the GIS (img_0012, img_0059), and along the top edge of the lamella.
+# - **"Dark lamella"** also fires on things the image does, not the label: a dark band under the top edge of the
+#   lamella (img_0071: 4.7 um2, img_0015), and the whole lamella at 54 nm, which is darker and grainy (img_0014:
+#   3.2 um2). These are the same in every slot of an image (img_0015: 1.56 um2 in slot A, 1.60 in slot B).
+#
+# So the check 5 values carry a part that belongs to the image, not to the label. That part cancels out when the
+# four labels of one image are compared with each other, which is how T013 picks a slot. For the review list,
+# where images are compared with each other, these values should not be used raw. Comparing them across images
+# would need a per-image baseline taken from the image alone, which is still to do.
+#
+# **Damage test for checks 5-6.** The damages checks 1-4 missed: a boundary moved by 1, 2 and 4 px in either
+# direction at the two edges of the lamella, and every crack deleted. 13 labels (slot A of every 14th image), about
+# 6 minutes. For check 6 the change of the signed offset is shown in pixels, with the dashed line where it would sit
+# if it followed the move exactly.
+
+# %%
+MOVES = {
+    "GIS spills over lamella": (lambda l, x: D.grow(l, F.GIS, F.LAMELLA, x), "edge_lam_gis_offset_nm", +1, "looks_gis_as_lam_nm2"),
+    "lamella eats GIS": (lambda l, x: D.grow(l, F.LAMELLA, F.GIS, x), "edge_lam_gis_offset_nm", -1, "looks_lam_as_gis_nm2"),
+    "vacuum eats lamella top": (lambda l, x: D.grow(l, F.VACUUM, F.LAMELLA, x), "edge_lam_vac_offset_nm", +1, "looks_vac_as_lam_nm2"),
+    "lamella grows into vacuum": (lambda l, x: D.grow(l, F.LAMELLA, F.VACUUM, x), "edge_lam_vac_offset_nm", -1, "looks_lam_as_vac_nm2"),
+}
+rows = []
+for iid in table.image_id[::14]:
+    f = F.load_fibsem(iid)
+    lab = f.labels["A"]
+    grad = C.gradient(f.image, f.pixel_nm)
+    base = C.run_image_checks(lab, f.image, f.pixel_nm, grad)[0]
+    damaged = [(name, x, fn(lab, x)) for name, (fn, *_) in MOVES.items() for x in (1, 2, 4)]
+    damaged.append(("cracks deleted", 1, D.remove(lab, F.CRACK, F.LAMELLA)))
+    for name, x, dl in damaged:
+        if (dl == lab).all():
+            continue
+        vals = C.run_image_checks(dl, f.image, f.pixel_nm, grad)[0]
+        rows.append(dict(image_id=iid, pixel_nm=f.pixel_nm, damage=name, px=x)
+                    | {k: vals[k] - base[k] for k in base})
+damage56 = pd.DataFrame(rows)
+print("labels per damage:", damage56.groupby("damage").image_id.nunique().to_dict())
+
+# %%
+fig, axes = plt.subplots(2, 4, figsize=(18, 8))
+for col, (name, (_, off_col, sign, looks_col)) in enumerate(MOVES.items()):
+    d = damage56[damage56.damage == name]
+    off_px = d[off_col] / d.pixel_nm
+    q = off_px.groupby(d.px).quantile([0.25, 0.5, 0.75]).unstack()
+    a = axes[0, col]
+    a.plot([0, 4.3], [0, sign * 4.3], "--", color="#9c9c9c", lw=1)
+    a.fill_between(q.index, q[0.25], q[0.75], color="#257de0", alpha=0.2, lw=0)
+    a.plot(q.index, q[0.5], "-o", color="#257de0", lw=2, ms=6)
+    a.set_title(name, fontsize=11)
+    a.set_xlabel("boundary moved, px")
+    a.set_ylabel(f"change in {off_col.replace('_nm', '')}, px")
+    q5 = (d[looks_col] / 1e6).groupby(d.px).quantile([0.25, 0.5, 0.75]).unstack()
+    up = (d[looks_col] > 0).groupby(d.px).mean()
+    b = axes[1, col]
+    b.fill_between(q5.index, q5[0.25], q5[0.75], color="#257de0", alpha=0.2, lw=0)
+    b.plot(q5.index, q5[0.5], "-o", color="#257de0", lw=2, ms=6)
+    for x, v in up.items():
+        b.annotate(f"{v:.0%}", (x, q5.loc[x, 0.5]), textcoords="offset points", xytext=(0, 8), ha="center",
+                   fontsize=8, color="#333333")
+    b.axhline(0, color="#9c9c9c", lw=0.8)
+    b.set_xlabel("boundary moved, px")
+    b.set_ylabel(f"change in {looks_col.replace('_nm2', '')}, um2")
+    b.margins(y=0.15)
+    for ax in (a, b):
+        ax.set_xticks([1, 2, 4])
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(axis="y", color="#e5e5e5", lw=0.6)
+fig.suptitle("Checks 5-6 on moved boundaries. Top: check 6 offset (median, band 25th-75th percentile; dashed: "
+             "follows the move exactly). Bottom: check 5 area (labels: share where it went up)", fontsize=11)
+plt.tight_layout()
+plt.show()
+d = damage56[damage56.damage == "cracks deleted"]
+print(f"cracks deleted ({len(d)} labels with cracks): dark lamella went up in {(d.dark_lamella_nm2 > 0).mean():.0%}, "
+      f"median change {d.dark_lamella_nm2.median() / 1e6:.3f} um2")
+
+# %% [markdown]
+# What the damage test shows:
+# - **Check 6 follows a moved boundary to the pixel.** At 1 and 2 px the median change of the offset sits on the
+#   dashed line, in both directions and at both edges of the lamella. At 4 px it falls a little short (3 px), as the
+#   search starts to find the next edge. This is the check that sees the 1-2 px boundary differences between the
+#   labels (section 7).
+# - **Check 5 reacts more weakly.** Its area goes up in 46% to 85% of labels and grows slowly with the move. It is
+#   better at large moves (lamella grown 4 px into vacuum: up in 85%) than at small ones.
+# - **Deleted cracks** raise the dark-lamella area in 3 of the 5 labels with cracks (median +0.32 um2), which
+#   partly balances the bias of checks 1-2 against labels with cracks (section 10).
+#
+# **Where T011 stands.** All six checks exist as code and pass their damage tests, each on the damage it is meant
+# for. Still to do: `scripts/fibsem_features.py` (all checks plus the T009 structure features for the 676 labels,
+# about 25 minutes, written to `results/<user>/fibsem/features.parquet`), a per-image baseline for the check 5
+# values, and last, the key check: how often each check fires on the proofread label and on each model.

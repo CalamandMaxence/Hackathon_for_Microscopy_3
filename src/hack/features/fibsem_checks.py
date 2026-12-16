@@ -275,14 +275,14 @@ def appearance(label: np.ndarray, image: np.ndarray, pixel_nm: float) -> CheckRe
       lamella. Cracks are as dark as vacuum, so this is where a crack may have been missed;
     - `sep_<a>_<b>`: how well the label separates two classes over the whole image, |median a - median b| over the
       sum of their spreads (MAD).
-    Map: all suspect pixels, in pieces of at least APPEAR_MIN_PX.
+    Map: 1 on pixels that look like the neighbouring class, 2 on dark lamella, in pieces of at least APPEAR_MIN_PX.
     """
     smooth = ndi.gaussian_filter(image.astype(np.float32), APPEAR_SMOOTH_NM / pixel_nm)
     levels = _local_levels(smooth, label, APPEAR_LOCAL_NM / pixel_nm)
     band = APPEAR_BAND_NM / pixel_nm
     dist = {k: ndi.distance_transform_edt(label != k) for k in {b for _, b in APPEAR_PAIRS} if levels[k] is not None}
     px2 = pixel_nm**2
-    out = np.zeros(label.shape, bool)
+    out = np.zeros(label.shape, np.float32)
     values = {}
     for a, b in APPEAR_PAIRS:
         name = f"looks_{_NAMES[a]}_as_{_NAMES[b]}_nm2"
@@ -293,14 +293,14 @@ def appearance(label: np.ndarray, image: np.ndarray, pixel_nm: float) -> CheckRe
                & (np.abs(levels[a] - levels[b]) > APPEAR_DELTA))
         bad = _keep_pieces(bad, APPEAR_MIN_PX)
         values[name] = float(bad.sum()) * px2
-        out |= bad
+        out[bad] = 1
     if levels[LAMELLA] is not None and levels[VACUUM] is not None:
         vac = float(np.median(smooth[label == VACUUM]))
         dark = ((label == LAMELLA) & (np.abs(smooth - vac) < np.abs(smooth - levels[LAMELLA]))
                 & (levels[LAMELLA] - vac > APPEAR_DELTA))
         dark = _keep_pieces(dark, APPEAR_MIN_PX)
         values["dark_lamella_nm2"] = float(dark.sum()) * px2
-        out |= dark
+        out[dark] = 2
     else:
         values["dark_lamella_nm2"] = 0.0
     for a, b in [(LAMELLA, VACUUM), (LAMELLA, GIS), (GIS, VACUUM), (LAMELLA, CRACK)]:
@@ -310,7 +310,7 @@ def appearance(label: np.ndarray, image: np.ndarray, pixel_nm: float) -> CheckRe
             continue
         mad = (np.median(np.abs(va - np.median(va))) + np.median(np.abs(vb - np.median(vb))))
         values[f"sep_{_NAMES[a]}_{_NAMES[b]}"] = float(abs(np.median(va) - np.median(vb)) / max(mad, 1e-6))
-    return CheckResult(values, out.astype(np.float32))
+    return CheckResult(values, out)
 
 
 # --- check 6 -------------------------------------------------------------------------------------------------------
