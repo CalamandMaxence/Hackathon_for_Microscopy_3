@@ -53,6 +53,18 @@ image-only copies, misregistration or wrong-image copies. So these are warnings,
 - Possible leak in the folds: a `wrong_image` copy carries a label from another group. If that label's own
   original is in the training fold, the folds are not fully separate. It is small, but worth knowing.
 
+## First real fit: placenta (T015 copies, 2026-12-16 23:45)
+7656 copies of 200 predictions in 20 volumes, all five copy kinds. Model in `$RESULTS_DIR/max/combiner/placenta/`.
+Numbers are on held-out copies, never on the GT.
+- Held out by volume: original ranked above its own bad copies 0.94 (combiner) against 0.67 (equal ranks);
+  image-only copies cost nothing (`nuisance_drop` about 0).
+- Leave one out is far healthier than on the FIB-SEM stand-in: unseen damages lose 0.01-0.09 (misregistration
+  0.87 -> 0.82, wrong image 0.99 -> 0.98). Weak spot: a **mask grown too large** (`dilate` 0.67 seen, 0.53 unseen),
+  the same bigger-is-better trap T010 found with texture.
+- The score rests on `edge`, then fragment share. The spectral cross-check gives the opposite order (rho -0.80): it
+  favours the five fragment and component counts because they agree with one another, which measures redundancy,
+  not reliability. Treat it as a weak check.
+
 ## Two deliverables with no task yet
 The organisers expect four outputs: an assessment without GT, a ranking of all predictions per tomogram, quality
 metrics or maps of likely wrong regions, and a strategy for prioritising expert review. The first two are covered
