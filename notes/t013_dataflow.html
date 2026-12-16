@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quality score data flow</title>
-<meta name="claude:search" content="A one-page data-flow map of a segmentation quality-scoring pipeline: which script reads and writes which file, what is done, running or still planned, and the line that ground truth never crosses. Click a box to jump to what it does, what it produces and what can be defended. A section maps the four expected outputs to their status, and a button switches between light and dark. Reads like a newspaper explainer graphic with a pipeline diagram and claim cards.">
+<meta name="claude:search" content="A one-page data-flow map of a segmentation quality-scoring pipeline: which script reads and writes which file, what is done, running or still planned, and the line that ground truth never crosses. Click a box to jump to what it does, what it produces and what can be defended. A section shows the first placenta fit with seen and held-out damage bars, another maps the four expected outputs to their status, and a button switches between light and dark. Reads like a newspaper explainer graphic with a pipeline diagram and claim cards.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -49,6 +49,14 @@ code{font-size:.92em;overflow-wrap:anywhere}
 .out{columns:2 300px;gap:28px;padding-left:18px;margin:12px 0 0}
 .out li{break-inside:avoid;margin-bottom:8px}
 .foot{font-size:14px;color:var(--soft)}
+.bars{display:grid;gap:6px;margin-top:12px;max-width:900px}
+.br{display:grid;grid-template-columns:130px minmax(0,1fr) 46px;gap:10px;align-items:center;font-size:14px}
+.trk{height:12px;background:var(--line);border-radius:6px;position:relative}
+.trk i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+.trk i.s{background:var(--soft);opacity:.55}.trk i.u{background:var(--teal);height:6px;top:3px}
+.big{display:flex;flex-wrap:wrap;gap:12px 40px;margin:14px 0 4px}
+.big div{font-size:15px}.big b{display:block;font-size:44px;line-height:1.05;font-weight:800}
+.big .a b{color:var(--teal)}
 .top{display:flex;justify-content:flex-end;margin-bottom:8px}
 #theme{font:600 15px "Libre Franklin",system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
 #theme:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
@@ -83,6 +91,19 @@ code{font-size:.92em;overflow-wrap:anywhere}
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap">
+<h2>First real fit: placenta beats equal weights, but misses masks grown too large</h2>
+<p>Fitted on T015's 7656 copies of 200 predictions in 20 volumes (all five copy kinds), with folds held out by volume. Every number is on held-out copies, never on the ground truth.</p>
+<div class="big">
+<div class="a"><b>0.94</b>combiner: original ranked above its own bad copies</div>
+<div><b>0.67</b>equal ranks, same test</div>
+<div><b>0.00</b>score lost under image-only changes</div>
+</div>
+<p style="margin-top:18px"><b>Leave one damage out.</b> Grey: the damage was seen in training. Teal: it was held out. A small gap means the score did not just learn that damage.</p>
+<div class="bars" id="lko"></div>
+<p style="margin-top:14px">The weak spot is <code>dilate</code>: T015 found that <code>frag_share</code> <em>rises</em> when the mask grows (new tissue joins fragments), and the monotone constraint makes that rise count as better. The score rests on <code>edge</code>, then fragment share. The spectral cross-check orders the features the other way (rho -0.80), because five fragment counts agree with one another: it measures redundancy here, not reliability.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
 <h2>The four expected outputs, and where the plan stands</h2>
 <p>The organisers' list, mapped to what exists. Two of the four have no owner in the plan yet.</p>
 <div class="dl" id="deliv"></div>
@@ -106,7 +127,7 @@ code{font-size:.92em;overflow-wrap:anywhere}
 <li>Ranking CSVs for cryo-ET and placenta, from <code>write_ranking_csv.py</code>, once a final score is chosen.</li>
 <li>The key check, once: pick accuracy against chance (25%), agreement (29-36%) and equal ranks.</li>
 </ul>
-<p class="foot">Status as of 2026-12-16, 23:50. T013 commits 5b9b365 to d37068a on <code>max/T013-combiner</code>, not pushed. Scratch numbers come from a 60-image stand-in table and are warnings, not results.</p>
+<p class="foot">Status as of 2026-12-16, 23:50; placenta fit added 23:50. T015: cryo-ET copies expected around 01:30, FIB-SEM about 1-1.5 h after it starts. T013 commits 5b9b365 to d37068a on <code>max/T013-combiner</code>, not pushed. Scratch numbers come from a 60-image stand-in table and are warnings, not results.</p>
 </div></section>
 
 <script>
@@ -118,13 +139,13 @@ const N=[
  d:[["What","For one image and one label: 66 quality features (higher is better, NaN where not applicable) and 30 ctx_ context columns. All 676 labels in 2.6 min."],["Writes","fibsem/features.parquet, one row per (image, slot)."],["Defend","Reads one image and one label, never key.csv. Runs on any folder laid out like the organisers' data, so it runs unchanged on the hidden set."],["Open","T013 was branched before the last T011 commit; rebase on main before pushing."]]},
 {id:"grp",x:350,y:190,t:["fibsem_groups.py","look-alike groups"],s:"wait",h:"fibsem_groups.py (T015)",st:"Written in T015, not pushed",
  d:[["What","Joins images whose thumbnails correlate above 0.95 (repeat exposures of the same lamella). 36 groups hold 131 of the 169 images."],["Why","A group is the unit of held-out folds, so no near-copy of a test image is seen in training."],["Defend","Reads images only, never labels or the key."]]},
-{id:"cop",x:680,y:190,t:["make_copies.py","<ds>_copies.parquet"],s:"wait",h:"make_copies.py (T015)",st:"Running: placenta now, then cryo-ET, then FIB-SEM",
+{id:"cop",x:680,y:190,t:["make_copies.py","<ds>_copies.parquet"],s:"wait",h:"make_copies.py (T015)",st:"Placenta done 23:28; cryo-ET running (about 01:30); FIB-SEM next",
  d:[["What","Copies of each prediction: original (target 1), image nuisance (noise, blur, gamma; target 1), label damage, misregistration, wrong image (target 0). Features recomputed per copy."],["Writes","training/<dataset>_copies.parquet, once, at the end of each run."],["Open","Is the damage mix realistic and mild enough? It is the hidden prior of the method (question 3). Wrong-image copies have no original of their own and are compared with the median of their volume (8)."]]},
 {id:"f3",x:350,y:350,t:["3D feature code","cryoet_wall, edge"],s:"done",h:"3D features (main)",st:"Done, on main",
  d:[["What","cryo-ET: membrane wall features (cryoet_wall). Placenta: edge score, texture ratio as context. Both: T009 structure features, sign-flipped."],["Used by","make_copies.py for 3D. The originals rows of the copies table are the 3D predictions that get scored (13)."],["Caveat","Some 3D thresholds were chosen after seeing GT tomograms (noted in T010)."]]},
 {id:"in3",x:20,y:350,t:["3D volumes","+ our predictions"],s:"done",h:"3D volumes and predictions",st:"Input",
  d:[["What","Cryo-ET tomograms and placenta volumes with several predictions each. Loaded one at a time (537 MB each)."],["Read by","the 3D feature code and make_copies.py, which damages the predictions on purpose."]]},
-{id:"fit",x:1010,y:190,t:["combine_scores.py fit","frozen model + checks"],s:"wait",h:"combine_scores.py fit",st:"Code done; waits for T015's tables",
+{id:"fit",x:1010,y:190,t:["combine_scores.py fit","frozen model + checks"],s:"wait",h:"combine_scores.py fit",st:"Placenta fitted; cryo-ET and FIB-SEM wait for T015",
  d:[["What","Trains a shallow gradient-boosted classifier (depth 2) to tell originals from bad copies. A better quality feature can never lower the score. Context columns may change which features count."],["Checks","Folds held out by group; leave one damage or copy kind out; permutation importance; spectral weights from agreement between features; partial dependence plots."],["Writes","combiner/<dataset>/: model.joblib, model.json, check_*.csv, pdp.png."],["Open","Settings chosen, not tuned (1). Final model fitted on all copies (5). Importance measured on training rows (10)."]]},
 {id:"geo",x:1010,y:350,t:["global_score.py","sam, equal weights"],s:"done",h:"global_score.py (sam, T010)",st:"Done by sam, 3D only",
  d:[["What","Geometric mean of the 3D features with equal weights. Nothing fitted."],["Role","The safety net if the combiner does not beat it on held-out copies. EqualRank is the FIB-SEM version of the same idea (6)."]]},
@@ -183,11 +204,13 @@ const C=[
 ["yes","No ground truth or key in any weight or choice of T013","No T013 code reads them; the combiner's target comes from the copy kind. Caveat: some 3D feature thresholds were set after seeing GT tomograms (T010), and FIB-SEM features were designed by looking at images, not the key."],
 ["yes","A label's score depends on that label and its image only","The model is frozen and scores one row at a time; it does not refit on the test set and never looks at the other three slots."],
 ["part","It runs unchanged on the hidden FIB-SEM set","fibsem_features.py and score read any folder laid out like the organisers' data. Not yet tried on a folder other than ours, and the picks format is not confirmed."],
-["no","It judges quality, not the traces of our damage functions","Not shown. On the stand-in table, a damage held out of training is mostly missed (vacuum blob 0.99 to 0.56), removed cracks are not caught even when seen, and the score is almost a step on one feature. The T015 copies and the leave-one-out check decide this."],
-["part","It beats equal weights","On held-out stand-in copies, 0.95 against 0.88 of damaged copies ranked below their original. But that is measured on our own damages, which favours the trained model."],
+["part","It judges quality, not the traces of our damage functions","Placenta: yes for most damages (held-out damages lose 0.01-0.09), not for masks grown too large (0.53). FIB-SEM: not shown; on the stand-in table a held-out damage was mostly missed. Cryo-ET and FIB-SEM copies are still being made."],
+["part","It beats equal weights","Placenta: 0.94 against 0.67 on held-out volumes. But that is measured on our own damages, which favours the trained model."],
 ["no","It picks the proofread label","Unknown until the key check, run once at the end."]
 ];
 document.getElementById("claims").innerHTML=C.map(([k,t,p])=>`<div class="cl"><span class="tag ${k}">${{yes:"Can defend",part:"Partly",no:"Not yet"}[k]}</span><div><b>${esc(t)}</b><p>${esc(p)}</p></div></div>`).join("");
+const LK=[["other_volume",.995,.984],["speckle",.997,.924],["add",.966,.915],["shift",.880,.864],["rotate",.858,.820],["miss",.822,.730],["erode",.736,.713],["dilate",.668,.528]];
+document.getElementById("lko").innerHTML=LK.map(([k,a,b])=>`<div class="br"><code>${k}</code><div class="trk" role="img" aria-label="${k}: seen ${a}, held out ${b}"><i class="s" style="width:${a*100}%"></i><i class="u" style="width:${b*100}%"></i></div><span>${b.toFixed(2)}</span></div>`).join("");
 const D=[
 ["Automated assessment of segmentation quality without ground truth","part","Covered: T011 features, T013 combiner, sam's equal-weight score (T010). Open: which score is final per dataset, decided on held-out copies, not on the GT."],
 ["Ranking of all predictions for each tomogram","part","Covered by scores.parquet and write_ranking_csv.py (cryo-ET and placenta), run in T021. Open: the 3D score that feeds it (combiner or geometric mean), and the CSV layout (combined or per ROI)."],
