@@ -8,7 +8,8 @@ Never reads the ground truth or `key.csv`. The copies table (T015) has the layou
     score  loads the frozen model and scores a feature table (one row per prediction). Writes `scores.parquet` in the
            CONTRACTS.md layout (methods `combiner` and `equal_rank`) and, for FIB-SEM, `fibsem_picks.csv` (the
            slot with the highest combiner score per image). Runs unchanged on the hidden FIB-SEM set, after
-           `scripts/fibsem_features.py` has made its feature table.
+           `scripts/fibsem_features.py` has made its feature table. Exact ties in the combiner score (common: the
+           trees are shallow) are broken by the equal-rank score.
 
 Usage:
     uv run python scripts/combine_scores.py fit --dataset fibsem [--copies PATH] [--folds 5] [--model-dir DIR]
@@ -32,6 +33,7 @@ from hack.common import combine, paths  # noqa: E402
 from hack.common import combine_checks as cc  # noqa: E402
 
 KEYS = ["dataset", "volume", "pred_id"]
+TIE_EPS = 1e-6
 
 
 def model_dir(dataset: str) -> Path:
@@ -124,13 +126,19 @@ def cmd_score(args) -> None:
     eq = joblib.load(src / "equal_rank.joblib")
     path = Path(args.features or paths.results(args.dataset, "features.parquet"))
     feats = pd.read_parquet(path)
-    feats = feats[feats["dataset"] == args.dataset].reset_index(drop=True)
+    feats = feats[feats["dataset"] == args.dataset]
+    if "copy_kind" in feats:  # a copies table: its originals are the predictions (used for 3D)
+        feats = feats[feats["copy_kind"] == "original"]
+    feats = feats.reset_index(drop=True)
     missing = [c for c in model.columns if c not in feats]
     if missing:
         print(f"warning: {len(missing)} model columns missing from {path.name} (scored as NaN): {missing[:5]}")
 
-    parts = [feats[KEYS].assign(method=m, score=f(feats))
-             for m, f in (("combiner", model.score), ("equal_rank", eq.score))]
+    s_eq = eq.score(feats)
+    # The shallow model gives few distinct values, so slots often tie exactly; ties are broken by the equal-rank
+    # score (a weight of TIE_EPS, too small to change any order the model sets), not by slot name.
+    s_comb = (model.score(feats) + TIE_EPS * s_eq) / (1 + TIE_EPS)
+    parts = [feats[KEYS].assign(method=m, score=v) for m, v in (("combiner", s_comb), ("equal_rank", s_eq))]
     scores = pd.concat(parts, ignore_index=True)
     scores["rank"] = ranks(scores).astype(int)
     out = Path(args.out) if args.out else src
@@ -156,7 +164,8 @@ def main() -> None:
     f.add_argument("--model-dir", help="where to save (default $RESULTS_DIR/<user>/combiner/<dataset>)")
     s = sub.add_parser("score")
     s.add_argument("--dataset", default="fibsem", choices=["fibsem", "cryoet", "placenta"])
-    s.add_argument("--features", help="feature table (default $RESULTS_DIR/<user>/<dataset>/features.parquet)")
+    s.add_argument("--features", help="feature table, or a copies table whose originals are used "
+                   "(default $RESULTS_DIR/<user>/<dataset>/features.parquet)")
     s.add_argument("--model-dir", help="frozen model folder (default $RESULTS_DIR/<user>/combiner/<dataset>)")
     s.add_argument("--out", help="output folder (default: the model folder)")
     args = ap.parse_args()
