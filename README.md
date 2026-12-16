@@ -45,7 +45,6 @@ $DATA_DIR/
   s1_fibsem/     data.csv labels.csv key.csv data_preview.png + unzipped images and labels
   s1_cryoet/     image/CryoET###.tiff  segmentations/CryoET###_pred_#.tif  sample_groundtruth/*_gt.tiff
   s1_placenta/   image/WL###.tif  segmentations/WL###_pred_###.tif  (2 GT files)
-  s2_sars2/      tables/*.parquet  wells/<well>_<virus>/spots/*.parquet  code/hackathon_utils.py
 ```
 The zips may add one extra folder level; `paths.cryoet_root()` and the other `*_root()` helpers find it.
 

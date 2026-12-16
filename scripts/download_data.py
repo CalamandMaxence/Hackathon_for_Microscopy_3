@@ -1,7 +1,6 @@
 """Download and unzip the hackathon datasets. Standard library only, works on Linux, macOS and Windows.
 
 Run it before `uv sync` if you like:
-    python scripts/download_data.py s2              # SARS2 tracking, 1.25 GB
     python scripts/download_data.py fibsem          # FIB-SEM 2D, 1.1 GB
     python scripts/download_data.py s1              # all of subject 1, about 14 GB
     python scripts/download_data.py all --dest /scratch/data
@@ -26,7 +25,6 @@ DATASETS = {
                              for f in ("data.zip", "data.csv", "labels.csv", "key.csv", "data_preview.png")]),
     "cryoet": ("s1_cryoet", [f"{Z}/24830753/files/CryoET_Synaptic_Vesicle.zip?download=1"]),
     "placenta": ("s1_placenta", [f"{Z}/24831145/files/dataset.zip?download=1"]),
-    "s2": ("s2_sars2", [f"{Z}/24957323/files/SARS2_surface_dynamics_hackathon.zip?download=1"]),
 }
 GROUPS = {"s1": ["fibsem", "cryoet", "placenta"], "all": list(DATASETS)}
 

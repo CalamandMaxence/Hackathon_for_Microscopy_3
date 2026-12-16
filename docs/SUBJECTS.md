@@ -1,8 +1,8 @@
-# The two candidate subjects: facts checked against the Zenodo files
+# Subject 1.8: facts checked against the Zenodo files
 
-**Decision (2026-12-15): we will most likely do 1.8.** 1.26 stays here as the fallback.
+**Decision (2026-12-15): we do 1.8, with no fallback subject.**
 
-## 1.8 Segmentation quality without ground truth (~14 GB)  [chosen]
+## 1.8 Segmentation quality without ground truth (~14 GB)
 FIB-SEM tables (checked 2026-12-15): `key.csv` has `image_id,A,B,C,D` with each slot set to `proofread` or `model_1..3`.
 `data.csv` has `image_id,image,label_A..label_D`. `labels.csv` is long format: `image_id,slot,image,label` (676 rows).
 Paths in them are relative, e.g. `data/hackathon/batch_01/adaptive_polish/sem-A/img_0001.tif`, and the label is in `sem-A_labels/`.
@@ -27,22 +27,8 @@ Baseline ideas: agreement between predictions (consensus Dice/IoU, STAPLE-like),
 (edge alignment, intensity contrast inside vs outside), shape priors (vesicle labels are open rings about 29 px wide, see below),
 a learned "is this the proofread one" classifier on FIB-SEM, and uncertainty maps from voxel-wise disagreement.
 
-## 1.26 SARS-CoV-2 attachment fingerprinting (~1.25 GB, tabular)
-- `tables/tracks_all.parquet` (98,838 tracks) and `tables/segments_all.parquet` (231k DC-MSS segments:
-  `class_final` ∈ immobile/confined/free/directed, `D`, `conf_radius`, `mss_slope`, `duration_s`, …).
-- `wells/<well>_<virus>/spots/<movie_id>.parquet` holds x,y,time per localisation (26.7 M points).
-  There are **no raw image movies**.
-- The zip includes `code/hackathon_utils.py`, a starter notebook and a DATA_DICTIONARY.
-- Conditions: Calu-3 × {Wuhan, Omicron BA.1, NL63 active, NL63 inactive}, and LLC × {Wuhan, NL63 act/inact}.
-  Note: the data has **LLC, not Vero E6**, and **no Omicron on LLC** (ask the organisers).
-- Traps: frame intervals of 20/24/33/50 ms (so use physical units), `qc_pass`, `analysis` All vs Land,
-  and censored dwell times at track ends. Built-in controls: replicates D1/D2, and NL63 active vs inactive.
-- There is no ground truth, so the work is judged on robustness and a convincing biological story.
-
 ## Natural 2-person split
-- 1.26: **A** = fingerprint module (per-segment/track/well descriptors, transition rates, dwell times with censoring) ·
-  **B** = comparison layer (statistics vs well-to-well spread, clustering or embedding, robustness sweeps, figures).
-- 1.8: **A** = FIB-SEM (scored, fast iteration, 2D) · **B** = 3D cryoET + placenta (I/O-heavy, agreement and shape metrics).
+- **A** = FIB-SEM (scored, fast iteration, 2D) · **B** = 3D cryoET + placenta (I/O-heavy, agreement and shape metrics).
   Share the generic `score()` contract so the methods can move between the two sides.
 
 ## First findings (00_* notebooks, 2026-12-14)
@@ -63,26 +49,16 @@ a learned "is this the proofread one" classifier on FIB-SEM, and uncertainty map
 - Placenta GT calls 85% of WL011 tissue while every prediction says 50–77%, and the GT itself has rectangular holes, so it may be a corrected prediction.
 - FIB-SEM per model vs proofread: pixel accuracy above 0.99 for all three; the hard class is cracks/holes (IoU 0.44–0.62).
 
-**1.26**
-- Failed-QC movies have `frame_interval_s = 1.0`, a placeholder, so always filter on `qc_pass`.
-- Calu-3 replicates **D1 and D2 disagree strongly** on immobile fraction per well (e.g. Omicron D1 ≈ 0.3–0.47 vs D2 ≈ 0.67–0.78),
-  which is a batch effect that any condition comparison has to beat. LLC is about 85–92% immobile across all conditions.
-- **Movies within one well differ a lot**: immobile fraction per movie goes from 8% to 63% inside Calu3_D1_W7. Treat movie and well as
-  the units of comparison, not pooled tracks.
-- **Frame interval lines up with immobile fraction**: in Calu-3, the 20 ms movies sit near 0.8 immobile and the 24 ms movies spread from 0.1 to 0.8.
-  Since Δt also tracks experiment day, separate a DC-MSS sampling effect from a day effect (e.g. subsample 20 ms → 40 ms).
-- Consecutive segments can share a state after reclassification (non-zero diagonal in the transition matrix), so merge them
-  before computing dwell times and rates.
-- D of free segments on LLC has a long low tail (down to 1e-5 µm²/s), so look at how classification and D interact.
 
 ## First-look notebooks (notebooks/max/0*_first_look, 2026-12-15)
 These supersede the 1.8 findings above where they disagree. Numbers differ from the 2026-12-14 ones mainly because of
 definitions (agreement measure, deduplication, subsampling); each notebook states the one it uses.
 
 **All three datasets**
-- No TIFF stores a voxel size for the 3D data (resolution 1/1, no unit). Everything is in voxels; ask the organisers.
-- The 3D predictions look like synthetic corruptions of the GT, not independent model outputs: many are strict subsets
-  or supersets of the GT, with recognisable damage types. This is a guess, but it holds in every GT volume we checked.
+- No TIFF stores a voxel size. Organisers (2026-12-16): cryo-ET 15.84 Å per voxel (bin 8), placenta 0.81 µm (no binning).
+  See docs/ORGANISER_ANSWERS.md.
+- The 3D predictions are worse versions of the GT, made with synthetic damage or retrained models (confirmed by the
+  organisers). Rebuilding the GT by voting goes against the purpose of the challenge.
 
 **FIB-SEM**
 - The four labels disagree on 0.50% of pixels in the median image (max 10.2%), mostly 1-2 px lines on class boundaries and crack blobs.
@@ -104,7 +80,7 @@ definitions (agreement measure, deduplication, subsampling); each notebook state
   agreement does not rank reliably.
 - CryoET024: the majority vote of the 8 reaches Dice 0.952 vs 0.878 for the best single prediction. Foreground fraction vs Dice
   is weak (Spearman -0.07 to 0.33).
-- Some vesicle-like rings may be unlabelled in the GT (unsure).
+- The GT is a deep learning output filtered by sphericity and size (confirmed), so some real vesicles are unlabelled.
 
 **Placenta**
 - In WL011 and WL019, 6 of 10 predictions add no tissue outside the GT. The duplicate pairs are the noisy-blob masks.
@@ -115,4 +91,5 @@ definitions (agreement measure, deduplication, subsampling); each notebook state
 - Texture inside a prediction's background tracks quality without GT (Spearman -0.83 / -0.55); tissue is about 2.7x more textured.
 - The GT has errors (smooth regions labelled tissue, tile-like bars in WL011). WL011 is blurry and atypical; WL006/WL007 look
   very different, WL016 is mostly empty, so methods checked on the 2 GT volumes may not transfer.
-- Reading label 1 as villous tissue and 0 as intervillous blood space fits the images but is unconfirmed.
+- Label 1 = villous tissue; 0 = intervillous space, artefacts and non-tissue (confirmed). Source is S-BIAD4303, but its
+  extra GT is held back for judging: do not use it.

@@ -53,15 +53,13 @@ If one of you insists on conda, create the env and run `pip install -e .` inside
 
 ## 3. Data download (run from repo root)
 ```bash
-mkdir -p data/s1_cryoet data/s1_placenta data/s1_fibsem data/s2_sars2
+mkdir -p data/s1_cryoet data/s1_placenta data/s1_fibsem
 Z=https://zenodo.org/records
 for f in data.zip data.csv labels.csv key.csv data_preview.png; do wget -c -P data/s1_fibsem "$Z/24786597/files/$f?download=1" -O data/s1_fibsem/$f; done
 wget -c "$Z/24830753/files/CryoET_Synaptic_Vesicle.zip?download=1"         -O data/s1_cryoet/CryoET_Synaptic_Vesicle.zip    # 3.4 GB
 wget -c "$Z/24831145/files/dataset.zip?download=1"                         -O data/s1_placenta/dataset.zip                  # 9.4 GB
-wget -c "$Z/24957323/files/SARS2_surface_dynamics_hackathon.zip?download=1" -O data/s2_sars2/SARS2_surface_dynamics_hackathon.zip  # 1.25 GB
 (cd data/s1_fibsem   && unzip -q data.zip -x '__MACOSX/*' '*.DS_Store')
 (cd data/s1_cryoet   && unzip -q CryoET_Synaptic_Vesicle.zip)
 (cd data/s1_placenta && unzip -q dataset.zip)
-(cd data/s2_sars2    && unzip -q SARS2_surface_dynamics_hackathon.zip)
 ```
 The expected layout matches `src/hack/common/paths.py`.
