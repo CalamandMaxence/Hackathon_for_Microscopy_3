@@ -6,7 +6,7 @@ A low value in any single feature pulls the score down.
 Reads `results/<user>/global_score/<dataset>_features.parquet` and writes `scores.parquet` next to it (CONTRACTS.md,
 method `geomean`). Judge it, and write the ranking, with:
     uv run python scripts/evaluate.py --scores results/<user>/global_score/scores.parquet
-    uv run python scripts/write_ranking_csv.py results/<user>/global_score/scores.parquet --method geomean --dataset cryoet
+    uv run python scripts/write_ranking_csv.py results/<user>/global_score/scores.parquet --method geomean
 
 Usage:
     uv run python scripts/global_score.py
@@ -18,9 +18,9 @@ import numpy as np
 import pandas as pd
 
 from hack.common import paths
-from hack.features import cryoet_wall
+from hack.features import cryoet_wall, placenta_image
 
-FEATURES = {"cryoet": cryoet_wall.FEATURES}  # every feature is positive and higher is better
+FEATURES = {"cryoet": cryoet_wall.FEATURES, "placenta": placenta_image.FEATURES}  # every feature is positive and higher is better
 FLOOR = 0.01  # lowest value a feature can take, also used when it could not be measured
 
 

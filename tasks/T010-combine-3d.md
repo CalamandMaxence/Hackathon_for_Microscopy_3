@@ -49,3 +49,25 @@ Mean Spearman rho over the 5 GT tomograms (min in brackets), and top-1 by Dice:
   decided after seeing GT results, and its lead over `wall_x_recall` is within noise (8 predictions per tomogram).
 - Not free of GT influence: the thickness rule and the ring cutoff were chosen in notebooks 06 and 07 after seeing the
   GT tomograms, and our kinds of damage resemble those described there with the GT.
+
+### Placenta, 2026-12-16
+Features (`src/hack/features/placenta_image.py`, from notebook 05): `edge`, and `texture_ratio` = tissue texture /
+background texture. The notebook's texture contrast is a difference and can be negative, which a geometric mean cannot
+use; the ratio was chosen before looking at the results. Run with `scripts/placenta_features.py` (40 s).
+
+Spearman rho on the two GT volumes (10 files each, identical copies included):
+
+| | WL011 bg Dice | WL019 bg Dice | WL011 Dice | WL019 Dice |
+|---|---|---|---|---|
+| `geomean` | 0.01 | 0.61 | 0.37 | 0.70 |
+| `edge` alone | 0.01 | 0.76 | -0.59 | 0.48 |
+| `texture_ratio` alone | 0.27 | 0.41 | 0.72 | 0.55 |
+| `size` | 0.23 | 0.02 | 0.90 | 0.57 |
+
+- The best prediction comes first in both volumes. The rest of the order is weak in WL011: 190, the worst, is 2nd.
+- **Equal weights are not equal influence.** Within a volume the texture ratio varies about 3 times more than the edge
+  score (log spread 0.32 against 0.11), so texture decides most of the order (rho with the score 0.86, edge 0.56).
+  Notebook 05 recommended the opposite, edge first.
+- Texture prefers large masks, and the score inherits part of that (mean rho with size 0.50 over the 20 volumes).
+- WL006 and WL007 still need a human look: the score puts the 8 masks with little tissue above the 2 that fill the
+  volume. If the dense material is tissue, that order is wrong.
