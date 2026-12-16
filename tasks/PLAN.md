@@ -29,7 +29,7 @@ after it. Weights for combining features never come from the GT.
 | T004 | Placenta image features: background and tissue texture, boundary on an edge [C6] | sam | M | T007 | done in `notebooks/sam/05`, in T010 |
 | T006 | Cryo-ET membrane contrast in a thin shell around each ring [C6] | sam | M | T007 | done in `notebooks/sam/06` (wall profile), in T010 |
 | T008 | Vesicle shell model: fit per object, membrane along the shell [C4] | sam | M | T007 | circle fit per object in `notebooks/sam/06`, in T010 |
-| T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | two of T004/T006/T008/T009 | first version merged (equal-weight geometric mean) |
+| T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | two of T004/T006/T008/T009 | doing: equal-weight geometric mean merged for cryo-ET and placenta, see below |
 | T009 | Structure features: components, fragments, holes, foreground fraction [C7] | max | S | T007 | done: flags, not a ranking |
 | T011 | FIB-SEM loader and rules: layer order, class appearance [C8] | max | M | T007 | doing |
 | T013 | FIB-SEM picker with group-wise and model-held-out validation [C9] | max | M | T009, T011 | todo |
@@ -39,6 +39,15 @@ after it. Weights for combining features never come from the GT.
 | T021 | Freeze: figures, video, Drive document, README (both) | max | M | T010, T013 | todo |
 
 Size: S = up to 2 h, M = half a day, L = more.
+
+**T010, where it stands (2026-12-16).** `scripts/global_score.py` scores all 576 predictions (47 cryo-ET, 20 placenta
+volumes), method `geomean`.
+- Cryo-ET: precision, completeness, thickness, vesicle recall. Damage test passed: lost vesicles, cut arcs, thinning
+  and added voxels each lower the feature meant to catch them.
+- Placenta: edge score and texture ratio. Damage test not done yet. Texture varies about 3 times more than the edge
+  score, so it decides most of the order, and it follows mask size (mean rho 0.67).
+- Left: placenta damage test; decide on a common scale for the features (step 3 below; it would make the score depend
+  on the other predictions); look at WL006 and WL007 by eye; write the ranking CSVs.
 
 ## Dependency graph
 
