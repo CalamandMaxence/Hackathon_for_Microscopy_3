@@ -2,10 +2,20 @@
 id: T008
 title: "Vesicle shell model: fit per object, membrane along the shell"
 owner: sam
-status: todo
+status: dropped
 branch: sam/T008-shell-model
 depends: [T007]
 ---
+
+## Dropped (2026-12-16)
+No further work, for the four reasons explained under "Challenges" below:
+1. the data does not match an ideal shell;
+2. the fit depends on the label it judges;
+3. some errors are hard to see in the image;
+4. it is hard to validate.
+
+The first version (circles per slice) is merged and stays in the global score (T010). The items under "Done when" and
+"Next steps" were not done and are kept as a record.
 
 ## Goal
 Check each predicted cryo-ET vesicle without ground truth (GT): does it look like an open shell, and does the image show
@@ -13,7 +23,7 @@ a membrane along it? Old id C4.
 
 A first version exists: one circle per object and per slice, not a 3D shell. It is in
 `src/hack/features/cryoet_wall.py`, explained in `notebooks/sam/06_cryoet_wall_profile` and `07_cryoet_lost_vesicles`,
-and used in the global score (T010). This file describes it, lists its challenges and what is left to do. The contrast
+and used in the global score (T010). This file describes it, lists its challenges and what was not done. The contrast
 under the label (`precision`) is in T006.
 
 ## Done when
@@ -69,7 +79,7 @@ prediction is right.
 - Dice and object F1 disagree: the global score has a mean rho of 0.67 with Dice and 0.44 with object F1, and picks the
   best prediction by Dice in 1 of 5 tomograms.
 
-### Next steps, in order
+### Next steps, in order (not planned any more)
 1. Report the share of objects that fail the fit, as a flag and not as a term of the score. Cheap, and it shows the
    merged vesicles.
 2. Link the circles across slices into an open 3D shell: smooth centre and radius, no caps expected.
