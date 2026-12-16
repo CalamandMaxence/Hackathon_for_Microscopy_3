@@ -23,7 +23,11 @@ No agreement: a label is never compared with the other three labels of its image
   check counts plus the T009 per-class structure features (`class_structure_features`). No key column in it.
   Done: `hack.features.fibsem_features.features(image, label, pixel_nm)` gives quality features (higher is better,
   NaN where they do not apply) and `ctx_` context columns, the layout T013 and T015 read
-  (notes/max_combining_draft.md). 676 labels, 66 quality features, 30 context columns, 2.6 min on 8 cores.
+  (notes/max_combining_draft.md). 676 labels, 66 quality features, 37 context columns (image-only: noise, dark and
+  bright levels, Otsu split, signal to noise, slow drift, edge sharpness, saturation), 2.6 min on 8 cores.
+- Done: `scripts/fibsem_errormaps.py` writes one error map per label (CONTRACTS.md layout, number of checks flagging
+  each pixel, zlib, 8 MB in all) and the review list `fibsem/review.parquet` / `.csv` (regions of at least
+  20000 nm^2 per check, ranked by area within each label; median 18 per label). 7.5 min on 8 cores.
 - `notebooks/max/06_fibsem_rules`: each check shown on images by eye, then the damage test, then the key check last.
 
 ## The checks

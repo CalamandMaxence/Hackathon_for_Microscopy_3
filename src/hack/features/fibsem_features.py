@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import ndimage as ndi
+from skimage.filters import threshold_otsu
 
 from hack.features import fibsem_checks as C
 from hack.features.structure import class_structure_features
@@ -88,11 +89,42 @@ def _as_quality(name: str, value: float, area_nm2: float, width_nm: float) -> tu
     raise ValueError(kind)
 
 
-def image_context(image: np.ndarray, pixel_nm: float) -> dict[str, float]:
-    """Context of the image alone, the same for its four labels: pixel size and noise of the normalised image."""
-    hp = image - ndi.uniform_filter(image, 3)
+DRIFT_NM = 2000.0  # scale of slow brightness changes across the image (charging, uneven milling)
+
+
+def image_context(image: np.ndarray, pixel_nm: float, grad: np.ndarray | None = None) -> dict[str, float]:
+    """Context of the image alone, the same for its four labels. Never reads a label.
+
+    - `ctx_pixel_nm`; `ctx_noise`: robust spread of the pixel-to-pixel noise (normalised units);
+    - `ctx_dark`, `ctx_bright`, `ctx_split`: mean of the dark and bright pixels on either side of an Otsu threshold,
+      and how well that threshold splits the image (between-class over total variance, 0-1);
+    - `ctx_snr`: bright minus dark, over the noise: how easy the classes are to tell apart;
+    - `ctx_drift`: spread of the slowly varying brightness of the bright pixels (scale `DRIFT_NM`), over bright
+      minus dark: how much one class's level moves across the image;
+    - `ctx_sharp`: median gradient on the strongest 5% of gradients, over bright minus dark: how crisp the edges are;
+    - `ctx_saturated`: share of pixels at the image's lowest or highest value.
+    """
+    img = np.asarray(image, dtype=np.float32)
+    hp = img - ndi.uniform_filter(img, 3)
     noise = 1.4826 * float(np.median(np.abs(hp - np.median(hp))))
-    return {"ctx_pixel_nm": float(pixel_nm), "ctx_noise": noise}
+    sub = img[::4, ::4]
+    t = float(threshold_otsu(sub))
+    lo, hi = sub[sub <= t], sub[sub > t]
+    dark, bright = float(lo.mean()), float(hi.mean())
+    var = float(sub.var())
+    split = (lo.size * hi.size / sub.size**2) * (bright - dark) ** 2 / var if var > 0 else 0.0
+    gap = max(bright - dark, 1e-6)
+    smooth = C._blur_coarse(img, DRIFT_NM / pixel_nm)
+    drift = float(np.std(smooth[img > t])) / gap
+    g = C.gradient(img, pixel_nm) if grad is None else grad
+    top = g[g >= np.quantile(g[::4, ::4], 0.95)]
+    return {
+        "ctx_pixel_nm": float(pixel_nm), "ctx_noise": noise,
+        "ctx_dark": dark, "ctx_bright": bright, "ctx_split": float(split),
+        "ctx_snr": gap / max(noise, 1e-6), "ctx_drift": drift,
+        "ctx_sharp": float(np.median(top)) / gap,
+        "ctx_saturated": float(np.mean((img <= img.min()) | (img >= img.max()))),
+    }
 
 
 def features(image: np.ndarray, label: np.ndarray, pixel_nm: float, grad: np.ndarray | None = None,
@@ -104,7 +136,7 @@ def features(image: np.ndarray, label: np.ndarray, pixel_nm: float, grad: np.nda
     h, w = label.shape
     area_nm2 = h * w * pixel_nm**2
     width_nm = w * pixel_nm
-    out = dict(context if context is not None else image_context(image, pixel_nm))
+    out = dict(context if context is not None else image_context(image, pixel_nm, grad))
 
     v_label, _ = C.run_label_checks(label, image, pixel_nm)
     v_image, _ = C.run_image_checks(label, image, pixel_nm, grad)

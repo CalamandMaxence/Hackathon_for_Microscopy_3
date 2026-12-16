@@ -27,7 +27,7 @@ from hack.features.fibsem_features import features, image_context, quality_colum
 def run(image_id: str) -> list[dict]:
     im = F.load_fibsem(image_id)
     grad = C.gradient(im.image, im.pixel_nm)
-    ctx = image_context(im.image, im.pixel_nm) | {"ctx_bit_depth": float(im.bit_depth)}
+    ctx = image_context(im.image, im.pixel_nm, grad) | {"ctx_bit_depth": float(im.bit_depth)}
     return [{"dataset": "fibsem", "volume": image_id, "pred_id": slot}
             | features(im.image, label, im.pixel_nm, grad, ctx)
             for slot, label in im.labels.items()]
