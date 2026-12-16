@@ -55,9 +55,10 @@ These supersede the 1.8 findings above where they disagree. Numbers differ from 
 definitions (agreement measure, deduplication, subsampling); each notebook states the one it uses.
 
 **All three datasets**
-- No TIFF stores a voxel size for the 3D data (resolution 1/1, no unit). Everything is in voxels; ask the organisers.
-- The 3D predictions look like synthetic corruptions of the GT, not independent model outputs: many are strict subsets
-  or supersets of the GT, with recognisable damage types. This is a guess, but it holds in every GT volume we checked.
+- No TIFF stores a voxel size. Organisers (2026-12-16): cryo-ET 15.84 Å per voxel (bin 8), placenta 0.81 µm (no binning).
+  See docs/ORGANISER_ANSWERS.md.
+- The 3D predictions are worse versions of the GT, made with synthetic damage or retrained models (confirmed by the
+  organisers). Rebuilding the GT by voting goes against the purpose of the challenge.
 
 **FIB-SEM**
 - The four labels disagree on 0.50% of pixels in the median image (max 10.2%), mostly 1-2 px lines on class boundaries and crack blobs.
@@ -79,7 +80,7 @@ definitions (agreement measure, deduplication, subsampling); each notebook state
   agreement does not rank reliably.
 - CryoET024: the majority vote of the 8 reaches Dice 0.952 vs 0.878 for the best single prediction. Foreground fraction vs Dice
   is weak (Spearman -0.07 to 0.33).
-- Some vesicle-like rings may be unlabelled in the GT (unsure).
+- The GT is a deep learning output filtered by sphericity and size (confirmed), so some real vesicles are unlabelled.
 
 **Placenta**
 - In WL011 and WL019, 6 of 10 predictions add no tissue outside the GT. The duplicate pairs are the noisy-blob masks.
@@ -90,4 +91,5 @@ definitions (agreement measure, deduplication, subsampling); each notebook state
 - Texture inside a prediction's background tracks quality without GT (Spearman -0.83 / -0.55); tissue is about 2.7x more textured.
 - The GT has errors (smooth regions labelled tissue, tile-like bars in WL011). WL011 is blurry and atypical; WL006/WL007 look
   very different, WL016 is mostly empty, so methods checked on the 2 GT volumes may not transfer.
-- Reading label 1 as villous tissue and 0 as intervillous blood space fits the images but is unconfirmed.
+- Label 1 = villous tissue; 0 = intervillous space, artefacts and non-tissue (confirmed). Source is S-BIAD4303, but its
+  extra GT is held back for judging: do not use it.
