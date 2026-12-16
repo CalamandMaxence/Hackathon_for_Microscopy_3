@@ -2,7 +2,7 @@
 id: T011
 title: "FIB-SEM loader and rules: layer order, class appearance, boundaries on edges"
 owner: max
-status: doing
+status: done
 branch: max/T011-fibsem-rules
 depends: [T007]
 ---

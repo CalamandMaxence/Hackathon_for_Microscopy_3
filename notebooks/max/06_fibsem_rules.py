@@ -26,6 +26,15 @@
 # %%
 import collections
 import itertools
+import os
+import re
+from pathlib import Path
+
+# DATA_DIR, HACK_USER and RESULTS_DIR from CLAUDE.local.md when the kernel was started without them (e.g. VS Code).
+_local = next((p / "CLAUDE.local.md" for p in [Path.cwd(), *Path.cwd().parents] if (p / "CLAUDE.local.md").exists()), None)
+if _local:
+    for k, v in re.findall(r"^(DATA_DIR|HACK_USER|RESULTS_DIR)=(.+)$", _local.read_text(), re.M):
+        os.environ.setdefault(k, v.strip())
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -938,6 +947,266 @@ print(f"cracks deleted ({len(d)} labels with cracks): dark lamella went up in {(
 #   partly balances the bias of checks 1-2 against labels with cracks (section 10).
 #
 # **Where T011 stands.** All six checks exist as code and pass their damage tests, each on the damage it is meant
-# for. Still to do: `scripts/fibsem_features.py` (all checks plus the T009 structure features for the 676 labels,
-# about 25 minutes, written to `results/<user>/fibsem/features.parquet`), a per-image baseline for the check 5
-# values, and last, the key check: how often each check fires on the proofread label and on each model.
+# for. Section 12 turns them into the feature table the combiner reads, with error maps and a review list.
+
+# %% [markdown]
+# ## 12. The feature table, the error maps and the review list
+#
+# The checks are now turned into what the rest of the project reads, by two scripts that run on any folder of images
+# laid out like ours, so also on the hidden test set:
+# - `scripts/fibsem_features.py` writes one row per label (`results/<user>/fibsem/features.parquet`), built by
+#   `hack.features.fibsem_features.features(image, label, pixel_nm)`. It has two kinds of columns. **Quality
+#   features**: higher is better, NaN where the feature does not apply (the lamella-crack edge of a label without
+#   cracks). An amount of error becomes a negative share (an area over the image area, a length over the image width,
+#   a count with its sign flipped), so a perfect label sits at 0 on most of them. **Context columns** (`ctx_...`):
+#   what the case is like, not how good the label is: the pixel size, the image's noise and contrast, the share of
+#   each class. The combiner (T013) is allowed to use them to decide which quality features matter for which image,
+#   with no constraint on their direction.
+# - `scripts/fibsem_errormaps.py` writes one error map per label (the number of checks that flag each pixel, 0 =
+#   confident) and the review list: every suspect region of every check, ranked by area within each label.
+#
+# Nothing in either script reads the other labels of an image or the key.
+
+# %%
+from joblib import Parallel, delayed
+
+from hack.features import fibsem_checks as C
+from hack.features import fibsem_damage as D
+from hack.features.fibsem_features import features, image_context, quality_columns
+
+feat = pd.read_parquet(paths.results("fibsem", "features.parquet"))
+Q = quality_columns(feat.columns)
+CTX = [c for c in feat.columns if c.startswith("ctx_")]
+FAMILIES = ["layout (checks 1-4)", "appearance (check 5)", "edges (check 6)", "structure (T009)"]
+
+
+def family(name: str) -> str:
+    if name.startswith(("looks_", "dark_lamella", "sep_")):
+        return FAMILIES[1]
+    if name.startswith("edge_"):
+        return FAMILIES[2]
+    if re.match(r"c\d_", name):
+        return FAMILIES[3]
+    return FAMILIES[0]
+
+
+summary = pd.DataFrame({"family": [family(c) for c in Q],
+                        "not applicable (NaN)": feat[Q].isna().mean().values,
+                        "not 0": (feat[Q].fillna(0) != 0).mean().values}, index=Q)
+print(f"{len(feat)} labels from {feat.volume.nunique()} images: {len(Q)} quality features, {len(CTX)} context columns\n")
+print(summary.groupby("family", sort=False).agg(features=("not 0", "size"),
+                                                median_share_not_0=("not 0", "median"),
+                                                largest_share_NaN=("not applicable (NaN)", "max"))
+      .reindex(FAMILIES).round(2).to_string())
+
+# %% [markdown]
+# The two families that compare the label with the image (checks 5 and 6) are not 0 on almost any label: they measure
+# where the boundaries sit to the pixel, and no label, proofread or not, is perfect at that scale. The layout and
+# structure features are 0 on most labels and only move when a label breaks a rule. The features about the
+# lamella-crack pair are NaN on about 80% of the labels, those with no crack: the combiner reads that as "does not
+# apply", not as a value.
+
+# %% [markdown]
+# ### 12.1 What the images are like
+#
+# The context columns measured on the image alone are the same for the four labels of an image. They are there so
+# that the combiner can learn things like "edge offsets mean less on a noisy image". Four of them, one value per
+# image:
+# - **signal to noise** (`ctx_snr`): bright level minus dark level (on either side of an Otsu threshold), over the
+#   pixel-to-pixel noise;
+# - **split** (`ctx_split`): how cleanly one threshold splits the image into dark and bright (0 to 1);
+# - **drift** (`ctx_drift`): how much the brightness of the bright pixels wanders across the image, on a 2 um scale;
+# - **sharpness** (`ctx_sharp`): the strength of the strongest edges, over bright minus dark.
+
+# %%
+per_image = feat.drop_duplicates("volume").set_index("volume")
+show = {"ctx_snr": "signal to noise", "ctx_split": "split", "ctx_drift": "drift", "ctx_sharp": "sharpness"}
+fig, axes = plt.subplots(1, 4, figsize=(15, 3.2))
+for ax, (col, name) in zip(axes, show.items()):
+    v = per_image[col]
+    ax.scatter(v, per_image.ctx_pixel_nm + RNG.uniform(-1.5, 1.5, len(v)), s=14, color="#257de0", alpha=0.6, lw=0)
+    ax.set_xlabel(name)
+    ax.set_ylabel("pixel size, nm")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="x", color="#e5e5e5", lw=0.6)
+fig.suptitle("Image context, one dot per image (169), by pixel size", fontsize=11)
+plt.tight_layout()
+plt.show()
+by_px = per_image.groupby(per_image.ctx_pixel_nm.round())
+print(by_px[list(show)].median().round(2).rename(columns=show).assign(images=by_px.size()).to_string())
+
+# %% [markdown]
+# The images fall into two kinds. The 54 nm images (11 of 169) are the noisiest (signal to noise about 2, against 3-6 at the
+# finer pixel sizes) and have the sharpest edges for their contrast (0.42 against 0.10-0.15), since an edge spans
+# fewer pixels when the pixels are larger. On those images a one-pixel offset of a boundary is 54 nm, twice what it is
+# on a 26 nm image, and the noise can move an edge by a pixel. This is the case the context columns are for: the same
+# edge offset should count for less there, and the combiner can learn that from pixel size and signal to noise
+# without being told.
+
+# %% [markdown]
+# ### 12.2 Direction test of the whole table
+#
+# Every quality feature should be at its best on a correct label, so damaging a label should lower it or leave it
+# alone, never raise it. This is what the combiner relies on: it is told that higher is better on every quality
+# feature (a monotone constraint). The test takes one label from every sixth image (29 labels, no key: any slot will
+# do, since the damage is what is measured), applies seven damages, and records for each feature whether it went
+# down, stayed, or went up.
+
+# %%
+GIS_, LAM_, CRACK_, VAC_ = 1, 2, 3, 4
+
+
+def direction_damages(lab: np.ndarray, px: float, rng: np.random.Generator) -> dict[str, np.ndarray]:
+    return {
+        "speckles": D.speckle(lab, 20, 200, px, rng),
+        "crack blob in vacuum": D.blob(lab, CRACK_, VAC_, 300, px, rng),
+        "lamella blob in vacuum": D.blob(lab, LAM_, VAC_, 300, px, rng),
+        "lamella grown 3 px": D.grow(lab, LAM_, VAC_, 3),
+        "vacuum grown 3 px": D.grow(lab, VAC_, LAM_, 3),
+        "GIS grown 3 px": D.grow(lab, GIS_, LAM_, 3),
+        "cracks deleted": D.remove(lab, CRACK_, LAM_),
+    }
+
+
+def direction_run(image_id: str, seed: int) -> list[dict]:
+    rng = np.random.default_rng(seed)
+    f = F.load_fibsem(image_id)
+    grad = C.gradient(f.image, f.pixel_nm)
+    ctx = image_context(f.image, f.pixel_nm, grad)
+    lab = f.labels[F.SLOTS[seed % 4]]
+    base = features(f.image, lab, f.pixel_nm, grad, ctx)
+    rows = []
+    for kind, dmg in direction_damages(lab, f.pixel_nm, rng).items():
+        if np.array_equal(dmg, lab):
+            continue  # no room for this damage in this label
+        new = features(f.image, dmg, f.pixel_nm, grad, ctx)
+        rows.append({"image_id": image_id, "damage": kind} | {c: new[c] - base[c] for c in Q})
+    return rows
+
+
+direction = pd.DataFrame([r for rs in Parallel(n_jobs=8)(delayed(direction_run)(i, s)
+                                                         for s, i in enumerate(F.image_ids()[::6])) for r in rs])
+DAMAGE_ORDER = ["speckles", "crack blob in vacuum", "lamella blob in vacuum", "lamella grown 3 px", "vacuum grown 3 px",
+                "GIS grown 3 px", "cracks deleted"]
+went_down = direction.groupby("damage")[Q].agg(lambda s: (s < -1e-12).mean()).reindex(DAMAGE_ORDER)
+went_up = direction.groupby("damage")[Q].agg(lambda s: (s > 1e-12).mean()).reindex(DAMAGE_ORDER)
+caught = direction.groupby("damage")[Q].apply(lambda x: (x < -1e-12).any(axis=1).mean()).reindex(DAMAGE_ORDER)
+print("labels damaged:", direction.damage.value_counts().reindex(DAMAGE_ORDER).to_dict())
+print("share of damaged labels where at least one quality feature went down:", caught.round(2).to_dict())
+
+# %%
+from matplotlib.colors import LinearSegmentedColormap
+
+DIVERGING = LinearSegmentedColormap.from_list("down_up", ["#1b64be", "#efefef", "#ec4647"])
+order = sorted(Q, key=lambda c: (FAMILIES.index(family(c)), c))
+net = (went_up - went_down)[order].T  # -1: always went down (as it should), +1: always went up
+fig, ax = plt.subplots(figsize=(8, 15))
+im = ax.imshow(net.values, cmap=DIVERGING, vmin=-1, vmax=1, aspect="auto", interpolation="nearest")
+ax.set_yticks(range(len(order)), order, fontsize=7)
+ax.set_xticks(range(len(DAMAGE_ORDER)), DAMAGE_ORDER, rotation=40, ha="right", fontsize=9)
+starts = [order.index(next(c for c in order if family(c) == fam)) for fam in FAMILIES]
+for fam, y in zip(FAMILIES, starts):
+    if y:
+        ax.axhline(y - 0.5, color="#191919", lw=0.8)
+    ax.text(len(DAMAGE_ORDER) - 0.4, y - 0.2, fam, fontsize=8, va="top", color="#191919")
+cb = fig.colorbar(im, ax=ax, orientation="horizontal", shrink=0.5, pad=0.08, aspect=30)
+cb.set_label("share went up minus share went down")
+ax.set_title("Direction test: blue = went down under damage (as it should), red = went up", fontsize=10)
+plt.tight_layout()
+plt.show()
+wrong = went_up.stack()
+print("features that went up in more than 25% of damaged labels:")
+print(wrong[wrong > 0.25].round(2).rename("share went up").to_string())
+
+# %% [markdown]
+# What the direction test shows:
+# - **Every damaged label is caught by at least one feature**, for all seven damages (100%).
+# - **No feature runs backwards across the board.** The red cells have two causes, neither a wrong sign:
+#   - *pairs that trade against each other*: when the lamella grows into vacuum, the area of "vacuum that looks like
+#     lamella" goes down (some of it is now labelled lamella) while "lamella that looks like vacuum" goes up. Each
+#     feature measures one direction of a boundary error, and the combiner sees both;
+#   - *the pixels measured change*: growing one class changes which boundary pixels the edge features (`edge_bg_vac`
+#     under "lamella grown") and the separation features (`sep_...`) are computed on. The separation features are the
+#     least reliable family here: they rise under four of the seven damages.
+# - Lamella holes were the one real exception (deleting a crack removes a hole in the lamella, which looked like an
+#   improvement), so they are context columns now and are not in this figure.
+
+# %% [markdown]
+# ### 12.3 Error maps and the review list
+#
+# Each label's error map counts the checks that flag each pixel. Below, three labels from sections 9-11, with the
+# flagged pixels in three blues (1, 2, 3 or more checks; thickened by 2 px so that small ones show), the label as thin
+# white outlines, and the three largest regions of the review list boxed.
+
+# %%
+import tifffile
+
+review = pd.read_parquet(paths.results("fibsem", "review.parquet"))
+ERR_BLUES = [hex_rgb(h) for h in ("#84b9f3", "#338ced", "#1757ac")]  # 1, 2, 3+ checks
+
+
+def errormap_overlay(img: np.ndarray, err: np.ndarray, grow: int = 2) -> np.ndarray:
+    rgb = np.repeat((display(img) * 255).astype(np.uint8)[..., None], 3, axis=2)
+    for k, colour in enumerate(ERR_BLUES, start=1):
+        hit = err >= k
+        if grow and hit.any():
+            hit = ndi.binary_dilation(hit, iterations=grow)
+        rgb[hit] = colour
+    return rgb
+
+
+cases12 = [("img_0169", "A"), ("img_0012", "D"), ("img_0015", "B")]
+fig, axes = plt.subplots(1, 3, figsize=(18, 4.6))
+for ax, (image_id, slot) in zip(axes, cases12):
+    f = F.load_fibsem(image_id)
+    err = tifffile.imread(paths.results("errormaps", f"{image_id}_pred_{slot}.tif"))
+    ax.imshow(errormap_overlay(f.image, err))
+    ax.contour(f.labels[slot], levels=[0.5, 1.5, 2.5, 3.5], colors="white", linewidths=0.4, alpha=0.7)
+    top = review[(review.image_id == image_id) & (review.slot == slot)].head(3)
+    for _, g in top.iterrows():
+        ax.add_patch(plt.Rectangle((g.left - 6, g.top - 6), g.right - g.left + 12, g.bottom - g.top + 12, fill=False,
+                                   ec="white", lw=1))
+        ax.annotate(str(g["rank"]), (g.left - 6, g.top - 10), color="white", fontsize=9, weight="bold")
+    ax.set_title(f"{image_id} slot {slot}: {(err > 0).mean():.1%} of pixels flagged, "
+                 f"{len(review[(review.image_id == image_id) & (review.slot == slot)])} regions", fontsize=10)
+    ax.axis("off")
+fig.legend(handles=[Patch(color=c / 255, label=f"{k} check{'s' if k > 1 else ''}{' or more' if k == 3 else ''}")
+                    for k, c in enumerate(ERR_BLUES, start=1)], loc="lower center", ncol=3, frameon=False)
+plt.tight_layout(rect=(0, 0.06, 1, 1))
+plt.show()
+top3 = review[review.set_index(["image_id", "slot"]).index.isin(cases12) & (review["rank"] <= 3)].copy()
+top3["area_um2"] = top3.area_nm2 / 1e6
+print(top3[["image_id", "slot", "rank", "check", "area_um2", "row", "col"]].round(3).to_string(index=False))
+
+# %%
+by_check = review.groupby("check").agg(regions=("area_nm2", "size"), median_um2=("area_nm2", "median"),
+                                       total_um2=("area_nm2", "sum"))
+by_check[["median_um2", "total_um2"]] /= 1e6
+by_check = by_check.sort_values("regions")
+fig, ax = plt.subplots(figsize=(7, 2.8))
+ax.barh(by_check.index, by_check.regions, color="#257de0", height=0.6)
+for y, v in enumerate(by_check.regions):
+    ax.text(v, y, f" {v}", va="center", fontsize=9, color="#191919")
+ax.set_xlabel("regions in the review list (676 labels)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(axis="x", color="#e5e5e5", lw=0.6)
+plt.tight_layout()
+plt.show()
+print(by_check.round(3).to_string())
+
+# %% [markdown]
+# What the error maps and the review list show:
+# - **img_0169 slot A**: the largest regions are sequence misfits, the background drawn over lamella that the label
+#   missed (section 9). This is the kind of error the review list should bring to the top, and does.
+# - **img_0012 slot D**: its layout is valid (section 8: a thicker GIS, a missing crack), so checks 1-4 are almost
+#   silent, and the largest region (1.06 um2) comes from check 5, along the GIS at the bottom right of the lamella.
+# - **Check 5 (appearance) gives most of the regions** (about 72%), and they are small (median 0.04 um2). Part of what
+#   it flags comes from the image rather than the label: texture and uneven brightness inside a class. **Check 4
+#   (sequence)** and **check 3 (stray pieces)** give far fewer regions, but larger ones (median about 0.06 um2), and
+#   they are more often real errors. So the review list is best read one check at a time, or with check 5 last.
+# - The error map counts checks, it does not weigh them: a pixel flagged by two checks is not twice as wrong. The
+#   weights come from the combiner (T013), which works on the feature table, not on the maps.
+#
+# **Where T011 stands.** The feature table, the error maps and the review list exist and run on unseen images. The
+# key check (how often each check fires on the proofread label and on each model) is left for the end, run once in
+# T013, so that no feature is chosen or turned around after seeing the key.
