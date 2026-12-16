@@ -4,9 +4,18 @@ Built from the plan agreed with sam on 2026-12-16 (https://claude.ai/artifact/FU
 `notebooks/max/candidate_tasks.md` (old ids C1-C11 in brackets). Task files: max = odd ids, sam = even ids.
 The even ids below are proposals; sam creates and claims his own files. Run `/board` for the live state.
 
-Every task has the same shape: a feature turns one image and one prediction into a number,
-`scripts/compute_features.py` puts it in `features.parquet`, `scripts/evaluate.py` checks it on the ground-truth
-volumes, and the features that rank well are combined into one score and written with `scripts/write_ranking_csv.py`.
+Every task has the same shape: a feature turns one image and one prediction into a number, without the ground truth
+(GT) and without the other predictions (the organisers do not want the predictions combined, so no agreement or
+consensus). The features are combined into one score per dataset and written with `scripts/write_ranking_csv.py`.
+
+**How a feature is judged (changed 2026-12-16).** Not by beating a baseline in `scripts/evaluate.py`: tuning on the
+7 GT volumes fits the method to how their predictions were damaged. A feature is kept when
+1. there is a reason for it in the image (what a correct label must look like),
+2. it passes the damage test: its score drops when a known damage is added to a prediction (any ROI, no GT needed),
+3. it behaves sensibly on the ROIs without GT: it is not just a measure of size, and it is stable across ROIs.
+
+`evaluate.py` is a last check, run once before the freeze, to catch a score that runs backwards. Nothing is tuned
+after it. Weights for combining features never come from the GT.
 
 ## Tasks
 
@@ -15,18 +24,18 @@ volumes, and the features that rank well are combined into one score and written
 | T001 | First look at the data, one notebook per dataset | max | M | - | done |
 | T003 | Design space, object-level tests, ranking CSV writer, 3D handoff | max | M | T001 | done |
 | T005 | Drop subject 1.26, save the organiser answers | max | S | - | done |
-| T007 | Skeleton: `load_roi`, `compute_features.py`, `evaluate.py` [C1] | max | M | T003 | done, PR #2 in review |
-| T002 | Consensus baseline as a script, first valid submission [C2] | sam | S | T007 | proposed |
-| T004 | Placenta image features: background and tissue texture, boundary on an edge [C6] | sam | M | T007 | proposed |
-| T006 | Cryo-ET membrane contrast in a thin shell around each ring [C6] | sam | M | T007 | proposed |
-| T008 | Vesicle shell model: fit per object, membrane along the shell [C4] | sam | M | T007 | proposed |
-| T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | T002, two of T004/T006/T008/T009 | proposed |
-| T009 | Structure features: components, fragments, holes, foreground fraction [C7] | max | S | T007 | todo |
-| T011 | FIB-SEM loader and rules: layer order, class appearance [C8] | max | M | T007 | todo |
+| T007 | Skeleton: `load_roi`, `compute_features.py`, `evaluate.py` [C1] | max | M | T003 | done |
+| T002 | Consensus baseline as a script, first valid submission [C2] | sam | S | T007 | dropped: no agreement (organisers) |
+| T004 | Placenta image features: background and tissue texture, boundary on an edge [C6] | sam | M | T007 | done in `notebooks/sam/05`, in T010 |
+| T006 | Cryo-ET membrane contrast in a thin shell around each ring [C6] | sam | M | T007 | done in `notebooks/sam/06` (wall profile), in T010 |
+| T008 | Vesicle shell model: fit per object, membrane along the shell [C4] | sam | M | T007 | circle fit per object in `notebooks/sam/06`, in T010 |
+| T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | two of T004/T006/T008/T009 | first version merged (equal-weight geometric mean) |
+| T009 | Structure features: components, fragments, holes, foreground fraction [C7] | max | S | T007 | done: flags, not a ranking |
+| T011 | FIB-SEM loader and rules: layer order, class appearance [C8] | max | M | T007 | doing |
 | T013 | FIB-SEM picker with group-wise and model-held-out validation [C9] | max | M | T009, T011 | todo |
 | T015 | Stress test: realistic damage of the ground truth [C3] | max | M | T007, T009 | todo |
-| T017 | Missed vesicles: search the image with the shell model, for the write-up [C5] | max | L | T008 | todo |
-| T019 | Exploratory: learn what a vesicle looks like from its tomogram [C11] | max | M | T002 | todo, only once a submission exists |
+| T017 | Missed vesicles: search the image with the shell model, for the write-up [C5] | max | L | T008 | partly done: ring search in `notebooks/sam/07`, `vesicle_recall` in T010 |
+| T019 | Exploratory: learn what a vesicle looks like from its tomogram [C11] | max | M | T010 | todo, only once a submission exists |
 | T021 | Freeze: figures, video, Drive document, README (both) | max | M | T010, T013 | todo |
 
 Size: S = up to 2 h, M = half a day, L = more.
@@ -39,7 +48,6 @@ flowchart LR
     T005[T005 drop 1.26]
     T003 --> T007[T007 skeleton]
 
-    T007 --> T002[T002 consensus baseline<br/>first submission]
     T007 --> T004[T004 placenta texture, edges]
     T007 --> T006[T006 cryo-ET membrane contrast]
     T007 --> T008[T008 shell model]
@@ -50,10 +58,9 @@ flowchart LR
     T011 --> T013
     T009 --> T015[T015 stress test]
     T008 --> T017[T017 missed vesicles]
-    T002 --> T019[T019 exploratory]
+    T010 --> T019[T019 exploratory]
 
-    T002 --> T010[T010 combine 3D]
-    T004 --> T010
+    T004 --> T010[T010 combine 3D]
     T006 --> T010
     T008 --> T010
     T009 --> T010
@@ -65,23 +72,29 @@ flowchart LR
     classDef review fill:#ffffff,stroke:#111,stroke-width:3px,color:#111
     classDef max fill:#111111,stroke:#111,color:#fff
     classDef sam fill:#ff4a1c,stroke:#ff4a1c,color:#fff
-    class T001,T003,T005 done
-    class T007 review
-    class T009,T011,T013,T015,T017,T019,T021 max
-    class T002,T004,T006,T008,T010 sam
+    class T001,T003,T005,T007,T004,T006,T008,T009 done
+    class T011 review
+    class T013,T015,T017,T019,T021 max
+    class T010 sam
 ```
 
-Grey: done. Thick outline: in review. Black: max. Orange: sam.
-T010 needs T002 and at least two of its other inputs, not all of them.
+Grey: done. Thick outline: max, in progress. Black: max, to do. Orange: sam, in progress.
+T010 needs at least two of its inputs, not all of them. T002 (consensus) is dropped: the organisers do not want the
+predictions combined.
 
 ## Order of work
 
-1. **Safety net**: T007 (merged) and T002 (consensus script). Write the ranking CSVs once; from then on there is
-   always something to hand in.
-2. **Features**: T004, T006, T008 (sam) and T009, T011 (max). Each feature is kept only if it beats the baseline
-   in `evaluate.py`; keep a short log of what was kept and why.
-3. **Combine**: T010 for 3D, T013 for FIB-SEM. T015 checks whether the kept features survive realistic damage.
-4. **Freeze**, last 4 hours: T021. No new methods, bug fixes only. T017 and T019 only if time is left.
+1. **Safety net**: T010's `geomean` scores, written once with `write_ranking_csv.py`; from then on there is always
+   something to hand in.
+2. **Features**: T011 (max) for FIB-SEM; for 3D, the image features in T010 and the T009 structure flags. Each
+   feature is judged as described at the top (image reason, damage test, ROIs without GT), not by `evaluate.py`;
+   keep a short log of what was kept and why.
+3. **Combine**: T010 for 3D, T013 for FIB-SEM. Weights never come from the GT. Equal weights are not equal influence:
+   put the features on the same scale within a volume first (for example ranks). The T009 flags (speckled or
+   porous) act as a penalty or tie-break, not as a weighted term. T015 checks whether the scores survive realistic
+   damage.
+4. **Freeze**, last 4 hours: T021. One run of `evaluate.py` as the last check, then no new methods, bug fixes only.
+   T017 and T019 only if time is left.
 
 ## Still open
 

@@ -3,6 +3,11 @@
 The ground-truth volumes are cryo-ET 008, 020, 024, 030, 042 and placenta WL011, WL019, so every number
 here rests on 8-10 predictions of one volume. Look at the per-volume table, not only the means.
 
+Use it as a last check, not to choose or tune features. Every look at these numbers followed by a change
+fits the method to 7 volumes whose predictions are damaged copies of their ground truth, and the cryo-ET
+ground truth itself leaves out real vesicles. Choose features from the image and from checks without the
+ground truth (how a score reacts to known damage, how it behaves on the volumes without ground truth).
+
 What is ranked (higher score = better):
 - `--features FILE` (default): every feature column of compute_features.py is one method. Its direction comes
   from the parquet metadata (`hack_direction`); a feature with direction -1 is negated before ranking.
