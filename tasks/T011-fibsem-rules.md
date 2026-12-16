@@ -21,6 +21,9 @@ No agreement: a label is never compared with the other three labels of its image
   (connected suspect pixels, sorted by area in nm^2) turns any map into the review order.
 - `scripts/fibsem_features.py` writes `results/<user>/fibsem/features.parquet`: one row per (image_id, slot), the
   check counts plus the T009 per-class structure features (`class_structure_features`). No key column in it.
+  Done: `hack.features.fibsem_features.features(image, label, pixel_nm)` gives quality features (higher is better,
+  NaN where they do not apply) and `ctx_` context columns, the layout T013 and T015 read
+  (notes/max_combining_draft.md). 676 labels, 66 quality features, 30 context columns, 2.6 min on 8 cores.
 - `notebooks/max/06_fibsem_rules`: each check shown on images by eye, then the damage test, then the key check last.
 
 ## The checks
@@ -64,5 +67,9 @@ With the image (does the label follow the image):
 - Files sit one folder deeper than `data.csv` says; `paths.fibsem_path()` handles it.
 - Do not use Zenodo record 21804785. Do not match slots across repeat exposures of a lamella. Do not use the slot-A
   bias (proofread in A 59 times of 169).
-- T013 then combines these with the structure features. Its plan still names an agreement baseline, which is now
-  dropped: update T013 when it starts.
+- T013 combines these with a model trained on copies of the labels (T015), not on the key.
+- Direction test of the feature table (2026-12-16, 29 labels, 7 damages): every damaged label has at least one quality
+  feature that drops. The features that rise come in pairs or move for geometric reasons: "looks a as b" and
+  "looks b as a" trade against each other when a boundary moves, and growing one class changes which pixels the
+  edge and separation features measure. Lamella holes were the exception (removing cracks removes holes), so they
+  are context now.
