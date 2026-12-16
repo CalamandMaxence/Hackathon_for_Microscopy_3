@@ -477,3 +477,286 @@ print(disagree.share.describe(percentiles=[0.1, 0.5, 0.9]).round(4).to_string())
 #   example from which side of the lamella the GIS lies on.
 # - The physics in section 1 is our reading of the images. The organisers or the FIB-SEM paper could confirm the
 #   viewing geometry, and what the dark slits beside the window are.
+
+# %% [markdown]
+# ## 9. Checks 1-4 on the images
+#
+# The four checks of section 8 that read the label only, now as code in `hack.features.fibsem_checks`. Each returns
+# named values (lengths in nm, areas in nm^2, so images of different pixel sizes compare) and a map of suspect
+# pixels. In the figures below the maps are grouped in three colours: **misplaced crack** (checks 1 and 2: a crack
+# touching the bulk, or a crack outside the lamella), **stray pieces** (check 3: lamella, GIS or vacuum away from where
+# it belongs) and **sequence misfit** (check 4). The suspect pixels are thickened by 2 px so that small ones show;
+# the label is drawn as thin white outlines, and the three largest suspect regions are boxed.
+#
+# Three things were changed in check 4 after looking at maps like these, because they flagged geometry rather than
+# label errors:
+# - background between vacuum above and vacuum below is the bulk at the two ends of the lamella, where it is anchored
+#   and the walls of the window step inwards: kept as a value (`bg_between_windows_nm2`) but not blamed;
+# - background inside the window must be enclosed along its row as well as its column; otherwise every column running
+#   just inside a wall was flagged;
+# - a crack may touch any class inside the window: in img_0015 all four labels show a crack running through the whole
+#   lamella and its GIS. Only a crack below the GIS stays an error.
+
+# %%
+from hack.features import fibsem_checks as C
+from hack.features import fibsem_damage as D
+
+# Three groups of checks, coloured with the first three categorical slots, in fixed order.
+GROUPS = {"misplaced crack": (["forbidden", "crack_out"], "#257de0"),
+          "stray pieces": (["stray"], "#f47230"),
+          "sequence misfit": (["sequence"], "#00b894")}
+
+
+def hex_rgb(h: str) -> np.ndarray:
+    return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)
+
+
+def check_overlay(img: np.ndarray, maps: dict[str, np.ndarray], grow: int = 2) -> np.ndarray:
+    """Grey image with the suspect pixels of each group of checks painted, thickened by `grow` px."""
+    rgb = np.repeat((display(img) * 255).astype(np.uint8)[..., None], 3, axis=2)
+    for names, colour in GROUPS.values():
+        hit = np.maximum.reduce([maps[n] for n in names]) > 0
+        if grow and hit.any():
+            hit = ndi.binary_dilation(hit, iterations=grow)
+        rgb[hit] = hex_rgb(colour)
+    return rgb
+
+
+def show_checks(ax, f, slot: str, n_boxes: int = 3) -> dict[str, float]:
+    lab = f.labels[slot]
+    vals, maps = C.run_label_checks(lab, f.image, f.pixel_nm)
+    ax.imshow(check_overlay(f.image, maps))
+    ax.contour(lab, levels=[0.5, 1.5, 2.5, 3.5], colors="white", linewidths=0.4, alpha=0.7)
+    reg = C.regions(np.maximum.reduce(list(maps.values())), f.pixel_nm).head(n_boxes)
+    for _, g in reg.iterrows():
+        ax.add_patch(plt.Rectangle((g.left - 6, g.top - 6), g.right - g.left + 12, g.bottom - g.top + 12, fill=False,
+                                   ec="white", lw=1))
+    total = sum(vals[k] for k in ["crack_outside_nm2", "stray_object_nm2", "stray_vacuum_nm2", "misfit_nm2"])
+    ax.set_title(f"{f.image_id} slot {slot}, {f.pixel_nm:.0f} nm: {total / 1e6:.2f} um2 suspect", fontsize=10)
+    ax.axis("off")
+    return vals
+
+
+cases = [("img_0169", "A"), ("img_0015", "A"), ("img_0015", "B"), ("img_0071", "B"), ("img_0012", "D"),
+         ("img_0006", "B"), ("img_0001", "A"), ("img_0059", "A"), ("img_0014", "A")]
+fig, axes = plt.subplots(3, 3, figsize=(18, 13))
+for a, (iid, s) in zip(axes.flat, cases):
+    show_checks(a, F.load_fibsem(iid), s)
+fig.legend(handles=[Patch(color=c, label=n) for n, (_, c) in GROUPS.items()], loc="lower center", ncol=3)
+plt.tight_layout(rect=(0, 0.03, 1, 1))
+plt.show()
+
+# %% [markdown]
+# What the nine labels show:
+# - **img_0169 slot A**: the large region over the undetected lamella (12.6 um2), boxed first. This is the case that
+#   started the "background inside the window" rule.
+# - **img_0015**: slot A has a vacuum speck in a hole of the bulk (stray pieces, bottom right) and small regions where
+#   its lamella meets the wall; slot B has neither and is clean. The crack through the whole lamella is no longer
+#   flagged in either.
+# - **img_0071 slot B, img_0012 slot D, img_0006 slot B**: the cases of section 6 now give small regions (0.02 to
+#   0.65 um2): the ragged fingers at the wall in img_0071, the pocket and the end of the crack on the left of
+#   img_0012, the pits in the GIS of img_0006.
+# - **img_0001 slot A** (54 nm, tilted lamella): 10.5 um2 along the tilted top edge, where the label puts a wedge of
+#   vacuum between a thin line of lamella and the rest of the lamella. Either the label splits the bright edge off the
+#   lamella by mistake, or there is a real gap. Deciding that is what the review list is for.
+# - **img_0059 slot A, img_0014 slot A**: small regions only; the grainy 16-bit 54 nm image (img_0014) gives a few
+#   more along the right end of the lamella.
+#
+# Over all 676 labels: how often each value is above zero, its median when it is, and its 90th percentile. The pass
+# also keeps the largest suspect region of every label, for the review list below. It takes about 3 minutes.
+
+# %%
+rows, top_regions = [], []
+for iid in table.image_id:
+    f = F.load_fibsem(iid)
+    for s, lab in f.labels.items():
+        vals, maps = C.run_label_checks(lab, f.image, f.pixel_nm)
+        rows.append(vals | dict(image_id=iid, slot=s))
+        reg = C.regions(np.maximum.reduce(list(maps.values())), f.pixel_nm).head(1)
+        if len(reg):
+            top_regions.append(reg.iloc[0].to_dict() | dict(image_id=iid, slot=s))
+checks = pd.DataFrame(rows)
+top_regions = pd.DataFrame(top_regions)
+num = checks.drop(columns=["image_id", "slot", "turned"])
+scale = pd.Series({c: 1e-6 if c.endswith("nm2") else 1.0 for c in num.columns})  # areas in um2
+unit = pd.Series({c: "um2" if c.endswith("nm2") else ("nm" if c.endswith("nm") else "count") for c in num.columns})
+s = num * scale
+pd.DataFrame({"unit": unit, "share of labels > 0": (num > 0).mean().round(2),
+              "median when > 0": s.where(s > 0).median().round(3), "90th percentile": s.quantile(0.9).round(3),
+              "max": s.max().round(2)})
+
+# %% [markdown]
+# How to read the table:
+# - **Checks 1 and 2 are rare**: a crack touching the bulk in 3% of labels, a crack outside the lamella in 1%. When
+#   they fire, they point at one spot.
+# - **Stray pieces** occur in about 30% of labels, usually two small pieces (0.02 to 0.03 um2 in total).
+# - **The three order breaks** occur in about 40% of labels each, but are short: a median of 80 to 160 nm, a few
+#   pixels.
+# - **Background inside the window** occurs in 68% of labels and is usually tiny (median 0.025 um2), but its 90th
+#   percentile is 0.7 um2 and its maximum 75 um2: a few labels miss a large piece of lamella, as the review list
+#   shows.
+# - **Background between the windows** (the anchors, not blamed) is in almost every label, as expected.
+# - The total misfit is near zero for most labels (median 0.05 um2), so the few large ones stand out.
+#
+# **The review list.** Every label's suspect pixels, joined into regions and sorted by area, are the order in which a
+# person would check them. Below: the largest region of all, then the next largest from other images, each with the
+# label around it.
+
+# %%
+first = top_regions.sort_values("area_nm2", ascending=False).drop_duplicates("image_id").head(6)
+fig, axes = plt.subplots(2, 3, figsize=(18, 9))
+for a, (_, g) in zip(axes.flat, first.iterrows()):
+    f = F.load_fibsem(g.image_id)
+    lab = f.labels[g.slot]
+    pad = 40
+    rs = slice(max(int(g.top) - pad, 0), min(int(g.bottom) + pad, lab.shape[0]))
+    cs = slice(max(int(g.left) - pad, 0), min(int(g.right) + pad, lab.shape[1]))
+    _, maps = C.run_label_checks(lab, f.image, f.pixel_nm)
+    a.imshow(overlay(f.image[rs, cs], lab[rs, cs], alpha=0.35), interpolation="nearest")
+    m = np.maximum.reduce(list(maps.values()))[rs, cs]
+    a.contour(m, levels=[0.5], colors="#257de0", linewidths=1.5)
+    a.set_title(f"{g.image_id} slot {g.slot}: {g.area_nm2 / 1e6:.1f} um2", fontsize=10)
+    a.axis("off")
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# The largest regions over all labels are nearly all the same error: a large bright part of the lamella left as
+# background, with lamella labelled around it (img_0145, img_0085, img_0008, img_0136, img_0072: 29 to 69 um2 each).
+# In the three largest, the pixels left out are brighter than the lamella that is labelled (median 0.47 to 0.58
+# against 0.33 to 0.36). That fits section 5: bright lamella looks like the bulk, so a labeller that goes by
+# brightness calls it background. img_0169 comes next. Which source these labels come from is for the key check at
+# the end; here they are simply the first things a person should look at.
+#
+# ## 10. Damage test
+#
+# A check is only worth keeping if it reacts to the error it is meant for. So we take labels, add a known damage, and
+# see which values move, and whether they grow with the damage. No key is needed: the damage is the only thing that
+# changes. The damages (`hack.features.fibsem_damage`, sizes in nm):
+# - a disk of crack in vacuum, a disk of crack in the bulk, a disk of vacuum in the bulk, a disk of background in the
+#   lamella (radius 100 to 800 nm);
+# - speckles: 5 to 80 squares of 100 nm, each of a random other class;
+# - a boundary moved: lamella eating the GIS, GIS spilling over the lamella, vacuum eating the top of the lamella
+#   (1 to 16 px);
+# - every crack deleted and called lamella (labels with cracks only).
+#
+# First, what four of them look like on one label (img_0015 slot A, which has cracks), then the test on 25 labels.
+
+# %%
+f = F.load_fibsem("img_0015")
+lab = f.labels["A"]
+g = np.random.default_rng(1)
+examples = {
+    "crack in vacuum, r 400 nm": D.blob(lab, F.CRACK, F.VACUUM, 400, f.pixel_nm, g),
+    "background in lamella, r 400 nm": D.blob(lab, F.BACKGROUND, F.LAMELLA, 400, f.pixel_nm, g),
+    "speckles, 20 x 100 nm": D.speckle(lab, 20, 100, f.pixel_nm, g),
+    "cracks deleted": D.remove(lab, F.CRACK, F.LAMELLA),
+}
+fig, axes = plt.subplots(2, 4, figsize=(20, 8))
+for col, (name, dl) in enumerate(examples.items()):
+    diff = dl != lab
+    rs, cs = crop_around(diff, h=240, w=360) if name != "speckles, 20 x 100 nm" else (slice(None), slice(None))
+    axes[0, col].imshow(overlay(f.image[rs, cs], dl[rs, cs], alpha=0.45), interpolation="nearest")
+    axes[0, col].contour(diff[rs, cs], levels=[0.5], colors="white", linewidths=1)
+    axes[0, col].set_title(f"{name}: damaged label (white: changed)", fontsize=10)
+    _, maps = C.run_label_checks(dl, f.image, f.pixel_nm)
+    axes[1, col].imshow(check_overlay(f.image, maps)[rs, cs], interpolation="nearest")
+    axes[1, col].set_title("what checks 1-4 flag", fontsize=10)
+for a in axes.flat:
+    a.axis("off")
+fig.legend(handles=[Patch(color=c, label=n) for n, (_, c) in GROUPS.items()], loc="lower center", ncol=3)
+plt.tight_layout(rect=(0, 0.04, 1, 1))
+plt.show()
+
+# %%
+# The test: 25 labels (slot A of every 7th image), each damage at several strengths, change of each value.
+DAMAGES = {
+    "crack in vacuum": ("radius, nm", (100, 200, 400, 800), lambda l, f, g, x: D.blob(l, F.CRACK, F.VACUUM, x, f.pixel_nm, g)),
+    "crack in the bulk": ("radius, nm", (100, 200, 400, 800), lambda l, f, g, x: D.blob(l, F.CRACK, F.BACKGROUND, x, f.pixel_nm, g)),
+    "vacuum in the bulk": ("radius, nm", (100, 200, 400, 800), lambda l, f, g, x: D.blob(l, F.VACUUM, F.BACKGROUND, x, f.pixel_nm, g)),
+    "background in lamella": ("radius, nm", (100, 200, 400, 800), lambda l, f, g, x: D.blob(l, F.BACKGROUND, F.LAMELLA, x, f.pixel_nm, g)),
+    "speckles": ("number of 100 nm squares", (5, 20, 80), lambda l, f, g, x: D.speckle(l, x, 100, f.pixel_nm, g)),
+    "lamella eats GIS": ("boundary moved, px", (1, 2, 4, 8, 16), lambda l, f, g, x: D.grow(l, F.LAMELLA, F.GIS, x)),
+    "GIS spills over lamella": ("boundary moved, px", (1, 2, 4, 8), lambda l, f, g, x: D.grow(l, F.GIS, F.LAMELLA, x)),
+    "vacuum eats lamella top": ("boundary moved, px", (2, 4, 8), lambda l, f, g, x: D.grow(l, F.VACUUM, F.LAMELLA, x)),
+    "cracks deleted": ("share of cracks deleted", (0.5, 1.0), lambda l, f, g, x: D.remove(l, F.CRACK, F.LAMELLA, x, g)),
+}
+EXPECTED = {"crack in vacuum": "crack_outside_nm2", "crack in the bulk": "forbid_crack_bg_nm",
+            "vacuum in the bulk": "stray_vacuum_nm2", "background in lamella": "bg_in_window_nm2",
+            "speckles": "misfit_nm2", "lamella eats GIS": "lam_over_vac_nm", "GIS spills over lamella": "misfit_nm2",
+            "vacuum eats lamella top": "misfit_nm2", "cracks deleted": "misfit_nm2"}
+rows = []
+for k, iid in enumerate(table.image_id[::7]):
+    f = F.load_fibsem(iid)
+    lab = f.labels["A"]
+    base = C.run_label_checks(lab, f.image, f.pixel_nm)[0]
+    for dname, (_, levels, fn) in DAMAGES.items():
+        for x in levels:
+            dl = fn(lab, f, np.random.default_rng(k), x)
+            if (dl == lab).all():
+                continue  # nothing to damage (e.g. no crack)
+            vals = C.run_label_checks(dl, f.image, f.pixel_nm)[0]
+            rows.append(dict(image_id=iid, damage=dname, strength=x) | {c: vals[c] - base[c] for c in base})
+damage = pd.DataFrame(rows)
+print("labels per damage:", damage.groupby("damage").image_id.nunique().to_dict())
+
+# %%
+fig, axes = plt.subplots(3, 3, figsize=(16, 11))
+for a, (dname, (xlabel, levels, _)) in zip(axes.flat, DAMAGES.items()):
+    col = EXPECTED[dname]
+    d = damage[damage.damage == dname]
+    y = d[col] * (1e-6 if col.endswith("nm2") else 1)
+    q = y.groupby(d.strength).quantile([0.25, 0.5, 0.75]).unstack()
+    fired = (d[col] > 0).groupby(d.strength).mean()
+    a.fill_between(q.index, q[0.25], q[0.75], color="#257de0", alpha=0.2, lw=0)
+    a.plot(q.index, q[0.5], "-o", color="#257de0", lw=2, ms=6)
+    a.axhline(0, color="#9c9c9c", lw=0.8)
+    for x, v in fired.items():
+        a.annotate(f"{v:.0%}", (x, q.loc[x, 0.5]), textcoords="offset points", xytext=(0, 8), ha="center",
+                   fontsize=8, color="#333333")
+    if dname not in ("speckles", "cracks deleted"):
+        a.set_xscale("log", base=2)
+    a.set_xticks(list(levels))
+    a.set_xticklabels([str(v) for v in levels])
+    a.set_xlabel(xlabel)
+    a.set_ylabel(f"change in {col.replace('_nm2', ', um2').replace('_nm', ', nm')}")
+    a.set_title(dname, fontsize=11)
+    if col == "misfit_nm2" and dname != "speckles":
+        # damages the layout checks should not see: a fixed range, so that noise does not look like a response
+        a.set_ylim(min(-0.3, q.values.min()), max(1.2, 1.15 * q.values.max()))
+    else:
+        a.margins(y=0.15)
+    a.spines[["top", "right"]].set_visible(False)
+    a.grid(axis="y", color="#e5e5e5", lw=0.6)
+fig.suptitle("Damage test: change of the matching value (median, band: 25th-75th percentile; "
+             "labels: share of labels where it went up)", fontsize=12)
+plt.tight_layout()
+plt.show()
+d = damage[damage.damage == "cracks deleted"]
+values = [c for c in d.columns if c.endswith(("_nm", "_nm2"))]
+down = (d[values] < 0).groupby(d.strength).mean()
+print("cracks deleted: share of labels where a value went DOWN (only values that ever did)")
+print(down.loc[:, down.any()].round(2).to_string())
+
+# %% [markdown]
+# What the damage test shows:
+# - **Each placed damage is caught by its check, and the value grows with the damage**: a crack in vacuum (cracks
+#   outside, 100%), a crack in the bulk (crack touching background, 100%), vacuum in the bulk (stray vacuum, 96%: one
+#   label had no room for the disk), background in the lamella (background inside the window, 100%). For the disks the
+#   change equals the disk's area (0.03 um2 at 100 nm, 2.0 um2 at 800 nm), so the values are in real units.
+# - **Speckles** raise the misfit in 96-100% of labels, growing with their number.
+# - **Moved boundaries are not seen** while the layout stays valid: GIS spilling over the lamella and vacuum eating
+#   its top leave the misfit near zero (it can drop slightly when the move swallows a ragged bit). Lamella eating the
+#   GIS is only caught once the GIS is gone (28% of labels at 8 px, 44% at 16 px), because the GIS is thicker than
+#   that in most labels.
+# - **Deleted cracks** are caught only where the crack cut through the GIS (half of the labels with cracks): the
+#   deletion then leaves lamella directly over vacuum, as in the example above. A crack inside the lamella can be
+#   deleted without trace.
+#
+# So checks 1-4 catch misplaced classes, fragments and missing lamella, and are blind to boundaries in the wrong place
+# and to missing cracks, as expected from checks that read the label only. Those errors are left to checks 5 and 6,
+# which compare the label with the image (img_0012 slot D: too much GIS and most of the crack missed).
+#
+# One caution for T013, from the printout under the figure: deleting cracks makes some crack values go down, because
+# checks 1 and 2 can only punish cracks that are there. A label that misses cracks looks cleaner on them, and checks
+# 5 and 6 must balance that.
