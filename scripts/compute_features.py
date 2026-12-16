@@ -6,7 +6,9 @@ when only some ROIs are run). Columns: `dataset, volume, pred_id, file, dup_of`,
 
 Features never look at the ground truth; `scripts/evaluate.py` judges them against it.
 
-Two kinds of feature:
+Three kinds of feature:
+- structure features (`hack.features.structure`): components, fragments per size class, holes, foreground
+  fraction, from one labelling of the mask. Their directions come from `structure.DIRECTION`.
 - `MASK_FEATURES`: computed from the image and one mask, `fn(image, mask, dataset) -> float`.
 - `agreement`: mean Dice with the other predictions of the ROI, duplicates counted once and never compared
   with themselves. A baseline only: the organisers do not want the predictions combined.
@@ -34,33 +36,12 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
-from scipy import ndimage as ndi
 
 from hack.common import paths
 from hack.common.roi import DATASETS, gt_rois, list_rois, load_roi
+from hack.features import structure
 
-CONN = np.ones((3, 3, 3), bool)  # 26-connectivity
 SMALL = {"cryoet": 500, "placenta": 1000}  # components below this many voxels count as fragments
-
-
-def fg_fraction(image, mask, dataset):
-    # Trap (HANDOFF_3D.md section 6): bigger is better on this data by construction.
-    return float(mask.mean())
-
-
-def _components(mask):
-    lab, n = ndi.label(mask, CONN)
-    return np.bincount(lab.ravel(), minlength=n + 1)[1:]
-
-
-def n_components(image, mask, dataset):
-    return float(len(_components(mask)))
-
-
-def small_frag_share(image, mask, dataset):
-    """Share of the connected components that are small fragments."""
-    sizes = _components(mask)
-    return float((sizes < SMALL[dataset]).mean()) if len(sizes) else 0.0
 
 
 def contrast(image, mask, dataset):
@@ -73,12 +54,9 @@ def contrast(image, mask, dataset):
 
 # name -> (function, higher_is_better)
 MASK_FEATURES: dict[str, tuple[Callable, int]] = {
-    "fg_fraction": (fg_fraction, +1),
-    "n_components": (n_components, -1),
-    "small_frag_share": (small_frag_share, -1),
     "contrast": (contrast, +1),
 }
-DIRECTION = {name: d for name, (_, d) in MASK_FEATURES.items()} | {"agreement": +1}
+DIRECTION = structure.DIRECTION | {name: d for name, (_, d) in MASK_FEATURES.items()} | {"agreement": +1}
 
 
 def _packed_dice(a: np.ndarray, b: np.ndarray, na: int, nb: int) -> float:
@@ -92,6 +70,7 @@ def roi_features(dataset: str, volume: str) -> list[dict]:
     rows, packed, counts, first_of = [], {}, {}, {}
     for pid, mask in roi.predictions():
         row = {"dataset": dataset, "volume": volume, "pred_id": pid, "file": roi.pred_paths[pid].name, "dup_of": pid}
+        row |= structure.structure_features(mask, SMALL[dataset])
         for name, (fn, _) in MASK_FEATURES.items():
             row[name] = fn(image, mask, dataset)
         bits = np.packbits(mask)  # 8x smaller: 10 placenta masks fit in about 170 MB
