@@ -53,6 +53,37 @@ image-only copies, misregistration or wrong-image copies. So these are warnings,
 - Possible leak in the folds: a `wrong_image` copy carries a label from another group. If that label's own
   original is in the training fold, the folds are not fully separate. It is small, but worth knowing.
 
+## Two deliverables with no task yet
+The organisers expect four outputs: an assessment without GT, a ranking of all predictions per tomogram, quality
+metrics or maps of likely wrong regions, and a strategy for prioritising expert review. The first two are covered
+(T010, T011, T013, then `write_ranking_csv.py` in T021). The last two are not. Two tasks to create at the sync,
+owners to be decided. Both keep the same rules as the rest: no GT, no `key.csv`, and **no agreement between
+predictions**. Every number comes from one image and one prediction.
+
+### Task A: 3D error maps
+- Goal: for each cryo-ET and placenta prediction, a map of where it is likely wrong, in the CONTRACTS.md format
+  (`$RESULTS_DIR/<user>/errormaps/<volume>_pred_<id>.tif`, float32, same shape as the prediction, 0 = confident).
+- Built from the per-voxel parts of the 3D features: cryo-ET wall contrast along each vesicle, placenta edge score
+  along the mask boundary, fragments and holes (`fragment_map.py`, T009). As in FIB-SEM (`fibsem_errormaps.py`),
+  count the checks that flag a voxel rather than weighting them, since their units differ.
+- Done when: one map per prediction for both datasets; a damage test showing the maps light up where a copy was
+  damaged (T015's copies say where); a figure for the write-up; T021 lists the maps among the hand-in.
+- Note: 3D volumes are 537 MB, so write the maps compressed, and one volume at a time.
+
+### Task B: review strategy
+- Goal: one ranked list per dataset of what an expert should look at first, and a short written rule for the
+  write-up that says why.
+- Two levels, without agreement between predictions:
+  1. Which image or volume first: those whose best score is low (even the best prediction looks poor), and those
+     whose best two predictions score almost the same, so the score cannot choose (105 of 169 FIB-SEM images on the
+     stand-in table had their best two within 0.01). The second signal reads the scores of several predictions of the
+     same image, but each score was computed on its own: no masks are compared.
+  2. Which region within it: the regions flagged by the error maps (FIB-SEM: T011's review list, ranked by area;
+     3D: task A), on the prediction that would be picked.
+- Done when: `review_<dataset>.csv` for the three datasets (rank, volume, prediction, reason, region and its size);
+  the rule written in plain English; a check on copies that damaged regions come out near the top of the list.
+- To agree first: whether "best two nearly tied" counts as using other predictions. It compares scores, not labels.
+
 ## Questions for the morning
 1. Do the T015 copies (with groups, image-only copies, wrong image) remove the leave-one-out gap? If not, do we
    fall back to equal ranks, or to fixed weights per size bin (the draft's fallback)?

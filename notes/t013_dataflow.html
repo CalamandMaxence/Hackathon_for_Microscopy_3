@@ -191,8 +191,8 @@ document.getElementById("claims").innerHTML=C.map(([k,t,p])=>`<div class="cl"><s
 const D=[
 ["Automated assessment of segmentation quality without ground truth","part","Covered: T011 features, T013 combiner, sam's equal-weight score (T010). Open: which score is final per dataset, decided on held-out copies, not on the GT."],
 ["Ranking of all predictions for each tomogram","part","Covered by scores.parquet and write_ranking_csv.py (cryo-ET and placenta), run in T021. Open: the 3D score that feeds it (combiner or geometric mean), and the CSV layout (combined or per ROI)."],
-["Quality metrics and spatial maps of likely wrong regions","no","Metrics: yes, every feature. Maps: FIB-SEM only (fibsem_errormaps.py on main, 676 maps, checks counted, not weighted). No 3D error maps beyond fragment_map.py, and T021 does not list maps among the hand-in. Needs a task."],
-["A strategy for prioritising datasets or regions for expert review","no","Pieces exist (FIB-SEM review list ranked by region area; sam: agreement between models follows their mean quality, rho 0.91), but no task writes the strategy or a ranked review list across datasets. Needs a task."]
+["Quality metrics and spatial maps of likely wrong regions","no","Metrics: yes, every feature. Maps: FIB-SEM only (fibsem_errormaps.py on main, 676 maps, checks counted, not weighted). No 3D error maps beyond fragment_map.py, and T021 does not list maps among the hand-in. Needs a task (task A in the review note)."],
+["A strategy for prioritising datasets or regions for expert review","no","No task yet (task B in the review note). Plan, without agreement between predictions: first the images or volumes whose best score is low or whose best two nearly tie, then the regions their error maps flag. FIB-SEM already has a review list ranked by region area."]
 ];
 document.getElementById("deliv").innerHTML=D.map(([t,k,p])=>`<div class="dr"><b>${esc(t)}</b><span class="tag ${k}">${{yes:"Covered",part:"Partly",no:"Missing"}[k]}</span><p>${esc(p)}</p></div>`).join("");
 const tb=document.getElementById("theme"),root=document.documentElement;
