@@ -2,7 +2,7 @@
 id: T009
 title: "Structure features: components, fragments, holes, foreground fraction"
 owner: max
-status: todo
+status: doing
 branch: max/T009-structure-features
 depends: [T007]
 ---
