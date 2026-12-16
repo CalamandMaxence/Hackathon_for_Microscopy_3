@@ -5,4 +5,6 @@ Shared by both people. Changes here are small, in their own commit, and announce
   `fibsem_path()` (resolves the relative paths in the FIB-SEM CSVs), `results()`.
 - `io.py`: `read_tiff` (memmap if possible), `tiff_info`, `group_predictions` (`<vol>_pred_<id>.tif`),
   `find_duplicates`, `dice`, `iou`.
+- `roi.py`: `load_roi(dataset, volume)` -> lazy `ROI` (image memmap, predictions one at a time, GT or None),
+  `list_rois`, `gt_rois`, `ROI.duplicates()`.
 Do not add subject-specific logic here; put it in an area folder.
