@@ -1,7 +1,9 @@
-"""Wall features of every cryo-ET prediction (hack.features.cryoet_wall). Reads no ground truth.
+"""Wall and object features of every cryo-ET prediction (hack.features.cryoet_wall, cryoet_objects). Reads no
+ground truth.
 
 Writes under `results/<user>/global_score/`:
-- `cryoet_features.parquet`: one row per prediction (`dataset, volume, pred_id, size` and the four features),
+- `cryoet_features.parquet`: one row per prediction (`dataset, volume, pred_id, size`, the four wall features and
+  the four object features, all higher is better; `global_score.py` uses the wall features only),
 - `rings/<volume>.csv`: strong dark rings found in the image (slow, so kept; delete to redo).
 
 Usage:
@@ -19,6 +21,7 @@ import pandas as pd
 
 from hack.common import paths
 from hack.common.roi import list_rois, load_roi
+from hack.features.cryoet_objects import object_features
 from hack.features.cryoet_wall import find_candidates, normalise, wall_features
 
 
@@ -31,7 +34,8 @@ def run(volume: str) -> tuple[list[dict], float]:
         find_candidates(z, workers=3).to_csv(cache, index=False)
     candidates = pd.read_csv(cache)
     rows = [{"dataset": "cryoet", "volume": volume, "pred_id": pid, "size": int(mask.sum())}
-            | wall_features(z, mask, candidates) for pid, mask in roi.predictions()]
+            | wall_features(z, mask, candidates) | object_features(mask, candidates)
+            for pid, mask in roi.predictions()]
     return rows, time.perf_counter() - start
 
 

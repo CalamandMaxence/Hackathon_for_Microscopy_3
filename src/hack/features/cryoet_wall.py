@@ -165,15 +165,21 @@ def find_candidates(z: np.ndarray, workers: int = -1) -> pd.DataFrame:
     return pd.DataFrame(kept, columns=["z", "y", "x", "radius", "strength"]).astype({"z": int, "y": int, "x": int})
 
 
-def vesicle_recall(mask: np.ndarray, candidates: pd.DataFrame) -> float:
-    """Share of the strong rings of the image that have a label. 1 when the image has no strong ring."""
-    covered = []
-    for c in candidates[candidates["strength"] >= CUTOFF].itertuples():
+def covered(mask: np.ndarray, candidates: pd.DataFrame) -> np.ndarray:
+    """For each candidate: does the label (within 2 slices) cover at least COVERED of its ring (radius +/- 3)?"""
+    out = np.zeros(len(candidates), bool)
+    for j, c in enumerate(candidates.itertuples()):
         rr = c.radius + np.arange(-3, 4)[None]
         at = [c.y + rr * np.sin(ANGLES)[:, None], c.x + rr * np.cos(ANGLES)[:, None]]
         near = mask[max(c.z - 2, 0):c.z + 3].any(0)
-        covered.append(ndi.map_coordinates(near.astype(np.uint8), at, order=0).any(1).mean() >= COVERED)
-    return float(np.mean(covered)) if covered else 1.0
+        out[j] = ndi.map_coordinates(near.astype(np.uint8), at, order=0).any(1).mean() >= COVERED
+    return out
+
+
+def vesicle_recall(mask: np.ndarray, candidates: pd.DataFrame) -> float:
+    """Share of the strong rings of the image that have a label. 1 when the image has no strong ring."""
+    strong = candidates[candidates["strength"] >= CUTOFF]
+    return float(covered(mask, strong).mean()) if len(strong) else 1.0
 
 
 def wall_features(z: np.ndarray, mask: np.ndarray, candidates: pd.DataFrame) -> dict[str, float]:
