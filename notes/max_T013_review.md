@@ -67,6 +67,36 @@ Numbers are on held-out copies, never on the GT.
   favours the five fragment and component counts because they agree with one another, which measures redundancy,
   not reliability. Treat it as a weak check.
 
+## Overnight fits: FIB-SEM and cryo-ET (T015 copies, 2026-12-17 07:55)
+Models in `$RESULTS_DIR/max/combiner/<dataset>/`. Numbers on held-out copies, never on the GT or the key.
+
+| | FIB-SEM | cryo-ET | placenta |
+|---|---|---|---|
+| copies (predictions, fold groups) | 17159 (676, 74) | 19082 (376, 47) | 7656 (200, 20) |
+| original above its bad copies, combiner | 0.98 | 0.96 | 0.94 |
+| same, equal ranks | 0.86 | 0.66 | 0.67 |
+| all label damages held out of training | 0.90 -> 0.63 | 0.82 -> 0.67 | 0.84 -> 0.81 |
+
+FIB-SEM:
+- **Still learns its damages.** Held out, these fall to chance: background in the lamella 0.91 -> 0.50, vacuum
+  blob in the bulk 0.94 -> 0.57, lamella grown into vacuum 0.73 -> 0.55, lamella eating the GIS 0.72 -> 0.57.
+- **Deleted cracks are never caught** (0.51 even when seen): no feature notices a missing crack.
+- **Blur is a tell.** Blurred copies score *higher* than their originals (by 0.23 when seen), because every blurred
+  copy has target 1. The model spent capacity on a trace of our copies. Probably harmless on real images, but
+  worth stating.
+- **Picks hang on small margins:** in 89 of 169 images the best two slots are within 0.01 (median gap 0.006). For
+  task B, these are the images to review first.
+- Picks: A 44, B 48, C 34, D 43. `crack_outside_share` is still the top feature.
+
+Cryo-ET:
+- **Object errors are invisible:** merged vesicles 0.52 and a removed vesicle 0.52, even when seen. These are the
+  errors Dice also hides (T003). The features do not see them.
+- Missed regions 0.71 seen, 0.62 unseen; shifted labels 0.78 -> 0.65; wrong image 0.99 -> 0.81 when held out.
+- The score rests on `thickness`, then `precision` and fragment share.
+
+All three: the spectral cross-check disagrees with the trained order (rho -0.27, -0.56, -0.80). It follows the
+redundant count features, so it is a weak check here.
+
 ## Two deliverables with no task yet
 The organisers expect four outputs: an assessment without GT, a ranking of all predictions per tomogram, quality
 metrics or maps of likely wrong regions, and a strategy for prioritising expert review. The first two are covered
