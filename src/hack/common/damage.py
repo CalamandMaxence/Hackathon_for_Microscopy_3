@@ -23,6 +23,8 @@ from scipy import ndimage as ndi
 PATCH, SPECK = 12, 2  # smoothing of the random noise, in voxels: size of the patches and of the specks
 CROSS = ndi.generate_binary_structure(2, 1)[None]  # in-plane only: placenta slices are used 8 voxels apart
 MILD_SHARE = 0.75
+VESICLE_MIN = 500  # voxels, as hack.features.cryoet_wall.MIN_SIZE: smaller cryo-ET objects are fragments
+MERGE_REACH = 58  # voxels between centres: 2 x the 29-voxel vesicle width, so a gap of one vesicle at most
 
 # FIB-SEM classes (hack.features.fibsem): 0 background, 1 GIS, 2 lamella, 3 crack, 4 vacuum.
 _BG, _GIS, _LAM, _CRACK, _VAC = range(5)
@@ -80,28 +82,37 @@ def _remove_objects(mask: np.ndarray, share: float, rng: np.random.Generator) ->
 
 
 def _merge_objects(mask: np.ndarray, pairs: int, rng: np.random.Generator, radius: int = 2) -> np.ndarray:
-    """Bridge `pairs` pairs of neighbouring objects with a thick segment between their centres: two vesicles
-    drawn as one."""
+    """Bridge `pairs` pairs of neighbouring vesicles with a thick segment between their centres: two vesicles
+    drawn as one.
+
+    Only objects of `VESICLE_MIN` voxels or more count as vesicles, and two are joined only if they share at least one
+    slice and their centres are at most `MERGE_REACH` apart, as touching vesicles are. Each vesicle joins at most one
+    pair, with its nearest free neighbour, so a bridge does not cross the vesicles in between. (Until
+    T027 any component above 0.2 x the median size counted, and in about half the copies a vesicle was bridged to a
+    speck.)"""
     lab, n = ndi.label(mask, np.ones((3, 3, 3), bool))
     out = mask.copy()
     if n < 2:
         return out
-    sizes = np.bincount(lab.ravel())[1:]
-    centres = np.array(ndi.center_of_mass(mask, lab, np.arange(1, n + 1)))
-    big = np.flatnonzero(sizes >= 0.2 * np.median(sizes))  # specks are not vesicles
+    big = np.flatnonzero(np.bincount(lab.ravel())[1:] >= VESICLE_MIN)  # indices into the labels 1..n
     if len(big) < 2:
         return out
-    d = np.linalg.norm(centres[big, None] - centres[None, big], axis=-1)
+    centres = np.array(ndi.center_of_mass(mask, lab, big + 1))
+    boxes = ndi.find_objects(lab)
+    z0 = np.array([boxes[i][0].start for i in big])
+    z1 = np.array([boxes[i][0].stop for i in big])
+    d = np.linalg.norm(centres[:, None] - centres[None], axis=-1)
+    d[np.minimum(z1[:, None], z1[None]) <= np.maximum(z0[:, None], z0[None])] = np.inf  # no slice in common
+    d[d > MERGE_REACH] = np.inf
     np.fill_diagonal(d, np.inf)
-    seen: set[int] = set()
     for i in rng.permutation(len(big)):
         if pairs <= 0:
             break
         j = int(np.argmin(d[i]))
-        if i in seen or j in seen:
+        if not np.isfinite(d[i, j]):  # no free neighbour near enough and sharing a slice (or i is already taken)
             continue
-        seen |= {int(i), j}
-        a, b = centres[big[i]], centres[big[j]]
+        d[[i, j], :] = d[:, [i, j]] = np.inf  # both are taken
+        a, b = centres[i], centres[j]
         steps = int(np.ceil(np.linalg.norm(b - a))) + 1
         line = np.zeros(mask.shape, bool)
         pts = np.round(a + np.linspace(0, 1, steps)[:, None] * (b - a)).astype(int)
