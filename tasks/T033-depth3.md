@@ -24,6 +24,117 @@ every variant and report them all as proof-of-concept tryouts.
   agreement 28-36%, equal ranks, and sam's 82% as a reference only) and `scripts/evaluate.py` for 3D, on all variants.
   Nothing is tuned after it.
 
+## Before starting (added 2026-12-17, after T025, T027 and T029 were merged)
+This worktree is at 0e2622c: T025 (PRs #8, #9), T027 (#12) and T029 (#13) are in main. T031 starts at the same time.
+
+What can run now and what waits:
+- Now: `--param` in `combine_scores.py`, fit times, and `d3_v1` with its table (held-out groups, leave-one-damage-out,
+  near ties, equal ranks). `d2_v1` already exists in `$RESULTS_DIR/max/combiner/<dataset>/` (T013, frozen).
+- Waits for T031: `d2_v2`, `d3_v2`, the exam-damage columns, the selection rule applied, and the key and GT run.
+  Write the selection rule and commit it before T031's tables arrive, so it cannot be fitted to them.
+
+Plug into `scripts/deliverables.py` (T025) rather than writing a second tool: its `METHODS` table holds the methods
+per dataset, so a chosen variant becomes one more entry there.
+
+Things to know when comparing v1 and v2:
+- The cryo-ET `merge_vesicles` damage changed between v1 and v2 (T027, commit 4b4530d: only nearby vesicles that
+  share a slice; the merge happens in 332 of 336 copies instead of 313). Leave-one-damage-out on `merge_vesicles` is
+  not like for like between v1 and v2: say so in the table.
+- Several new v2 cryo-ET features follow prediction size within a tomogram (`fit_fail_share` rho -0.83,
+  `oversized_share` -0.73), and `fit_fail_share` is mostly T019's `wrong_share` again (-0.78). Depth 3 has more room
+  to learn size: report feature importance per variant, and watch for size-linked features rising to the top.
+- `missed_ring_mass` orders predictions like `vesicle_recall` inside each tomogram (median rho 1.00). It cannot change
+  a per-tomogram ranking, so a gain from it can only show in scores compared across tomograms.
+- T025 found that the two methods per dataset pick the same prediction in only 12 of 47 cryo-ET ROIs, 13 of 20
+  placenta and 126 of 169 FIB-SEM images. Report the same count between variants.
+
+Threads: T031, T035 and T037 run at the same time. Keep this task to 6. `HistGradientBoostingClassifier` uses every
+core through OpenMP unless told otherwise, so set `OMP_NUM_THREADS=6` before `uv run` (along with `RESULTS_DIR`,
+`DATA_DIR` and `HACK_USER`, which this shell may not see).
+
+## Selection rule (written 2026-12-17, before any exam damage, v2 table, key or GT result was seen)
+Settings, fixed here and not changed later:
+- `d2` = `combine.DEFAULTS` (`max_depth=2, max_leaf_nodes=6`); `d3` = the same with `max_depth=3, max_leaf_nodes=8`.
+- `v1` = the T015 copies (`training/<dataset>_copies_v1.parquet`, hash equal to the frozen T013 models); `v2` = T031's.
+- Near tie = the two best scores of an image or volume differ by less than 0.01 (exact tie: less than 1e-6).
+
+Rule, applied per dataset by `scripts/compare_variants.py` (`select`):
+1. Candidates in simplicity order: `equal_rank_v1` < `equal_rank_v2` < `d2_v1` < `d2_v2` < `d3_v1` < `d3_v2`.
+2. Measure: held-out pair accuracy on the exam damages (T031, never in training): per fold of held-out groups, the
+   mean over exam damages, each exam damage weighted the same; then the mean over folds.
+3. Start with the simplest candidate. Going up the order, a candidate replaces the current choice only if its mean
+   is higher by more than one standard error of the difference over folds (paired when both use the same folds,
+   otherwise `sqrt(se_a^2 + se_b^2)`). Otherwise the current choice stays.
+4. If a dataset has no exam damages, the same rule on the unseen leave-one-damage-out pair accuracy (label damages
+   only; equal ranks cannot take part, as they have no such run).
+5. The chosen variant per dataset is written below and committed before the key and GT run. The key and GT then run
+   once on every variant; nothing is tuned or re-chosen after.
+
+Chosen variant per dataset (by the rule above, before any key or GT run):
+- placenta: **equal_rank_v2** (2026-12-17, exam tables of T031). See "Placenta exam results" below.
+- FIB-SEM: waits for T031's v2 and exam tables (about 15:15).
+- cryo-ET: waits for T031's v2 and exam tables (about 16:45).
+
+Two changes made after the rule was written and before any exam number was seen (the rule was not yet committed;
+its text is unchanged):
+- `exam` fills a column a v1 model reads from its renamed v2 twin (`frag_share = -ctx_frag_share`, exact on all 200
+  placenta originals), and stops if any model column is still missing; otherwise v1 models would score it as NaN.
+- On exam damages the difference between two variants is always paired, because `exam` fixes the folds by group name
+  for every variant (`exam_folds`); leave-one-damage-out stays paired only for variants of the same copies table.
+
+## Phase 1 results (v1 copies only, 2026-12-17; no key, no GT)
+Code: `combine_scores.py fit/score --variant`, `fit --param`, `fit_time.json`, and `exam` (ready for T031);
+`scripts/compare_variants.py` writes `combiner/compare_<dataset>*.csv` and `compare.md`. v1 tables snapshotted as
+`training/<dataset>_copies_v1.parquet` (hash equal to the frozen models). The refit `d2_v1` reproduces the frozen
+`combiner/<dataset>/scores.parquet` exactly on all three datasets; FIB-SEM `d2_v1` vs equal ranks agree on 126/169
+picks, as in T025.
+
+| dataset | method | held-out pair acc (SE) | unseen LODO | seen - unseen | near ties | exact ties | final fit s |
+|---|---|---|---|---|---|---|---|
+| fibsem | equal_rank_v1 | 0.856 (0.015) | | | 0.29 | 0.00 | |
+| fibsem | d2_v1 | 0.977 (0.002) | 0.793 | 0.092 | 0.53 | 0.41 | 1.6 |
+| fibsem | d3_v1 | 0.977 (0.001) | 0.785 | 0.100 | 0.45 | 0.33 | 0.9 |
+| cryoet | equal_rank_v1 | 0.660 (0.031) | | | 0.32 | 0.00 | |
+| cryoet | d2_v1 | 0.957 (0.004) | 0.771 | 0.066 | 0.81 | 0.66 | 0.3 |
+| cryoet | d3_v1 | 0.964 (0.003) | 0.793 | 0.066 | 0.72 | 0.38 | 0.4 |
+| placenta | equal_rank_v1 | 0.671 (0.030) | | | 0.25 | 0.00 | |
+| placenta | d2_v1 | 0.943 (0.002) | 0.810 | 0.055 | 0.50 | 0.15 | 0.2 |
+| placenta | d3_v1 | 0.940 (0.005) | 0.810 | 0.052 | 0.40 | 0.10 | 0.2 |
+
+- Rule on unseen leave-one-damage-out (provisional, the exam damages decide): FIB-SEM d2_v1 (d3 -0.009, SE 0.008),
+  cryo-ET d3_v1 (+0.022, SE 0.005), placenta d2_v1 (+0.000, SE 0.004).
+- Same top-1, d2_v1 vs d3_v1: FIB-SEM 154/169, cryo-ET 36/47, placenta 16/20.
+- Depth 3 does not widen the seen-unseen gap. FIB-SEM `bg_in_lamella` unseen drops from 0.50 to 0.23 with depth 3;
+  cryo-ET `remove_vesicle` stays below chance (0.42, 0.36) and `merge_vesicles` at 0.52 (v1 merge, not like for like).
+- Top importances barely move; placenta leans on size context (`ctx_n_objects`, `ctx_obj_size_cv`) in both depths.
+- Fit time is not a constraint: the final fit takes under 2 s; the whole command with its checks takes 0.5-7 min
+  (6 threads, other sessions running, so timings are rough).
+
+## Placenta exam results (2026-12-17; v2 and exam tables from T031; no key, no GT)
+Exam damages: `boundary_jitter` and `class_dropped`, 392 copies each, 20 groups in 5 folds fixed by group name.
+v2 fits ran with `OMP_NUM_THREADS=2`.
+
+| method | held-out pair acc | unseen LODO | exam: jitter | exam: class dropped | exam mean (SE) | near ties |
+|---|---|---|---|---|---|---|
+| equal_rank_v1 | 0.671 | | 0.906 | 0.305 | 0.606 (0.011) | 0.25 |
+| equal_rank_v2 | 0.698 | | 0.905 | 0.365 | 0.636 (0.009) | 0.20 |
+| d2_v1 | 0.943 | 0.810 | 0.749 | 0.521 | 0.635 (0.018) | 0.50 |
+| d2_v2 | 0.945 | 0.796 | 0.512 | 0.581 | 0.547 (0.032) | 0.25 |
+| d3_v1 | 0.940 | 0.810 | 0.738 | 0.546 | 0.642 (0.012) | 0.40 |
+| d3_v2 | 0.918 | 0.795 | 0.492 | 0.608 | 0.550 (0.034) | 0.25 |
+
+- Rule: equal_rank_v2 beats equal_rank_v1 (+0.030, SE 0.005); no combiner beats it by more than one SE (d2_v1
+  -0.001, SE 0.015; d3_v1 +0.007, SE 0.015; d2_v2 -0.089, SE 0.038; d3_v2 -0.085, SE 0.038). Choice: equal_rank_v2.
+- The exam mean is close between equal_rank_v2, d2_v1 and d3_v1, for different reasons: equal ranks catch the jitter
+  (0.90) and miss class dropped (below chance, 0.37); the v1 combiners are in between on both.
+- `class_dropped` (objects of a region removed) moves no placenta feature by more than 0.2 IQR: no method has a
+  signal for it. Every method is near or below chance there.
+- The v2 combiners lose on `boundary_jitter` (0.49-0.51 against 0.74-0.75 for v1). Likely cause: jitter raises
+  `ctx_frag_share` by a median of 0.47 IQR, and the v2 models lean on it (importance 0.11-0.16) as context, with no
+  monotone constraint. The move to context did help unseen `dilate` (0.53 to 0.64), and `speckle` fell (0.92 to 0.64).
+- Depth 3 against depth 2: no difference on either copies version (within one SE).
+- Same top-1, equal_rank_v2 against d2_v1 (today's placenta combiner): 7/20.
+
 ## Notes
 - Depth 2 on v1 copies is the backup (T025). Depth 3 on v1 can start now; v2 waits for T031.
 - More depth means more capacity to learn our damage functions: watch the gap between seen and unseen damages.
