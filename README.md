@@ -77,6 +77,10 @@ listed first:
 | `3_quality/` | every quality feature of every prediction; error maps of the top-ranked prediction (`maps/`, float32 TIFF, 0 = no check flags the voxel); the list of flagged regions |
 | `4_review/` | which images or volumes an expert should look at first and why (`volumes_<dataset>.csv`), then which regions inside them (`review_<dataset>.csv`) |
 
+**Our outputs** for the 236 images and volumes are in [submission/](submission/) (all the CSVs; start with its README).
+The error maps are TIFF files, too large for git, and are in `submission-final.tar.gz` of the release
+https://github.com/CalamandMaxence/Hackathon_for_Microscopy_3/releases/tag/submission-2026-12-17.
+
 The review order has two levels:
 1. **Images or volumes.** First those where even the best prediction scores low. Then those where the two best
    predictions are nearly tied, or where two of our methods disagree on the best one. These checks compare scores,
