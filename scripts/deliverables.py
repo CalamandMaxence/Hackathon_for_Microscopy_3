@@ -246,6 +246,21 @@ def stage_maps_3d(dataset: str, scores: pd.DataFrame, out: Path, jobs: int, redo
 
 # ---------- 5. review order (deliverable 4) ----------
 
+def population_regions(volumes: pd.DataFrame) -> pd.DataFrame:
+    """T019's cryo-ET objects of class `wrong` or `hard_to_see` on each picked prediction, as review regions
+    (check `population_<class>`, `detail` = T019's reason). They point at objects only: T019's shares follow
+    prediction size, so they never rank volumes. Empty when `population/objects.parquet` is missing."""
+    src = paths.results("population", "objects.parquet")
+    if not src.exists():
+        print(f"note: {src} missing, cryo-ET review without T019 objects")
+        return pd.DataFrame()
+    o = pd.read_parquet(src, columns=["volume", "pred_id", "size", "z", "y", "x", "reason", "class"])
+    o = o[o["class"].isin(["wrong", "hard_to_see"])].merge(
+        volumes[["volume", "picked"]], left_on=["volume", "pred_id"], right_on=["volume", "picked"])
+    return pd.DataFrame({"volume": o["volume"], "prediction": o["pred_id"], "check": "population_" + o["class"],
+                         "voxels": o["size"], "z": o["z"], "y": o["y"], "x": o["x"], "detail": o["reason"]})
+
+
 def stage_review(dataset: str, scores: pd.DataFrame, feats: pd.DataFrame, regions: pd.DataFrame | None,
                  out: Path) -> pd.DataFrame:
     """Which volume or image first, then which regions of its picked prediction (T037, `hack.features.review`).
@@ -265,10 +280,12 @@ def stage_review(dataset: str, scores: pd.DataFrame, feats: pd.DataFrame, region
     if regions is not None and len(regions):
         if dataset == "fibsem":
             g = regions.rename(columns={"image_id": "volume", "slot": "prediction"})
-        else:  # the T025 maps flag small fragments and holes only
+        else:
             g = regions.rename(columns={"pred_id": "prediction"})
-            if "check" not in g:
-                g = g.assign(check="fragment")
+            if dataset == "cryoet":
+                g = pd.concat([g, population_regions(r)], ignore_index=True)
+            size, unit = VOXEL[dataset]
+            g[f"volume_{unit}3"] = g["voxels"] * size**3
         g = g.drop(columns="region_rank", errors="ignore")
     else:
         g = None
@@ -327,7 +344,13 @@ Which volume or image first, in three tiers:
 the picked prediction, by group and then largest first. FIB-SEM groups: first the regions found from the label alone
 (layer order, cracks outside the lamella, stray pieces, forbidden neighbours), then those where the label disagrees
 with the nearby image (edge offset, dark slits with no crack label), and last those where a class looks unlike
-itself (appearance), which often comes from the image rather than the label. Scores used: {review_methods}.
+itself (appearance), which often comes from the image rather than the label. Cryo-ET groups: first the object
+shape (objects wider than one vesicle, slices where no circle fits, small fragments and holes), then the label
+against the dark vesicle wall (label off the wall, wall left unlabelled, strong rings with no label, and T019's
+objects unlike the tomogram's typical vesicle), and last T019's objects with a faint wall, which may well be right.
+Placenta: small fragments and holes and boundary stretches with a weak edge together, largest first (putting the
+fragments first did worse than random order on damaged copies; one weak-edge region can be a whole boundary
+surface, so its size says little about where to look). Scores used: {review_methods}.
 
 ## Maps
 - FIB-SEM: all labels. Each pixel counts the checks that flag it (T011: layer order, cracks outside the lamella,

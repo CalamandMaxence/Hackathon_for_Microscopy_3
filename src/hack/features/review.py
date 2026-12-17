@@ -12,8 +12,9 @@ Within tier 1, lowest best score first; tier 2, volumes with both signals first,
 best score first. The thresholds are percentiles within the dataset, so they hold for any score scale.
 
 Level 2, `order_regions`: the flagged regions of the picked prediction, by check group (`CHECK_ORDER`), then largest
-first. The FIB-SEM groups follow what each check reads: the label alone first, the label against the nearby image
-next, and class appearance last, since it often reacts to the image rather than to the label (T011).
+first. The groups follow what each check reads: the label alone first, the label against the nearby image next, and
+last the checks whose flags are most often right labels (FIB-SEM class appearance, which often reacts to the image
+rather than to the label, T011; cryo-ET objects with a faint wall, T019).
 
 The order was written before it was tested; the test on damaged copies is `scripts/review_damage_test.py`.
 """
@@ -35,6 +36,15 @@ CHECK_ORDER: dict[str, list[list[str]]] = {
     "fibsem": [["sequence", "crack_out", "stray", "forbidden"],  # read the label only
                ["cracks", "edges"],  # label against the nearby image
                ["appearance"]],  # often the image, not the label
+    # T035 checks; `population_*` are T019's per-object classes (wrong: the object's wall or shape is unlike the
+    # tomogram's typical vesicle; hard_to_see: its wall is faint, so it may be right). Written before the 3D test.
+    "cryoet": [["oversized", "fit_fail", "fragment"],  # label shape only
+               ["precision", "completeness", "missed_ring", "population_wrong"],  # label against the image wall
+               ["population_hard_to_see"]],  # faint walls: may well be right
+    # Placenta, second rule: one group, largest first. The first rule (fragments, then weak edges) put the damaged spot
+    # in the first 10 % less often than random order on copies (60 % vs 66 %, seed 0): picked placenta labels carry
+    # hundreds of small fragments away from any damage. Re-tested on fresh copies (seed 1), tasks/T037.
+    "placenta": [["fragment", "weak_edge"]],
 }
 
 
