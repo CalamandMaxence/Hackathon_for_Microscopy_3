@@ -125,3 +125,11 @@ Task: pick the proofread label among 4 (chance 25%). Near-identical scenes were 
 - Specks and small holes: repairing them or adding them to the score does not help. Keep them as labels for the reviewer.
 - Next: use image checks on the disputed voxels to choose the vote cut without GT. Placenta needs it most (rank 0.58 at
   half of the votes, 1.00 at 2 votes).
+
+## 2026-12-16 18:53 T008, T017 main
+- done: T008 (four reasons in its file) and T017 (outside the main scope) set to `status: dropped`; dependency graph, table and
+  legend in `tasks/PLAN.md` updated after the T010 split. Merged and pushed to main (a9e2ef4), branch deleted.
+- next: T010 as listed in `tasks/PLAN.md`: decide on a common scale for the four cryo-ET features, look at WL006 and WL007 by eye,
+  write the ranking CSVs. Tell max that T017 is dropped. Add T023 to the PLAN table and graph when max/T011-fibsem-rules merges.
+- gotchas: the first version of T008 stays in the score (`completeness`, `thickness`, `vesicle_recall`). `dropped` is not in
+  `tasks/_TEMPLATE.md` or `/board`. T019's file still depends on T002 (dropped), PLAN says T010. `git fetch` to GitHub hung at the end.
