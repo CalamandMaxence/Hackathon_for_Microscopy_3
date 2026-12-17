@@ -10,14 +10,18 @@
                     to look at first in each.
 Plus `models/` (the frozen combiners used, copied once), `manifest.json`, `README.md` and `POC.md`.
 
-Two methods per dataset are always computed, side by side (strengths and limits in notes/max_poc.md):
-| dataset  | default    | other      |
-|----------|------------|------------|
-| cryo-ET  | geomean    | combiner   |
-| placenta | geomean    | combiner   |
-| FIB-SEM  | combiner   | equal_rank |
+Two or three methods per dataset are always computed, side by side (strengths and limits in notes/max_poc.md).
+The default is the one chosen by T033's selection rule on exam damages (tasks/T033-depth3.md); the review order
+compares it with the second method of the list.
+| dataset  | default       | other             |
+|----------|---------------|-------------------|
+| cryo-ET  | combiner_v2   | geomean, combiner |
+| placenta | equal_rank_v2 | geomean, combiner |
+| FIB-SEM  | combiner      | equal_rank        |
 `geomean` is T010's equal-weight geometric mean (placenta: the edge score alone); `combiner` is T013's frozen depth-2
-model trained on damaged copies of our own predictions; `equal_rank` is the mean percentile of the FIB-SEM features.
+model trained on damaged copies of our own predictions (T015's v1 copies); `equal_rank` is the mean percentile of the
+features within the originals of those copies. `combiner_v2` and `equal_rank_v2` are the same, fitted on T031's v2
+copies (`combiner/<dataset>_d2_v2/`).
 
 Every score depends on one image and one prediction only. Nothing here reads `key.csv` or a ground-truth volume.
 
@@ -61,11 +65,15 @@ from hack.features import fibsem as F  # noqa: E402
 from hack.features import placenta_image, review  # noqa: E402
 
 DATASETS = ["cryoet", "placenta", "fibsem"]
-METHODS = {"cryoet": ["geomean", "combiner"], "placenta": ["geomean", "combiner"], "fibsem": ["combiner", "equal_rank"]}
+METHODS = {"cryoet": ["combiner_v2", "geomean", "combiner"], "placenta": ["equal_rank_v2", "geomean", "combiner"],
+           "fibsem": ["combiner", "equal_rank"]}
 DEFAULT = {d: m[0] for d, m in METHODS.items()}
 VOXEL = {"cryoet": (1.584, "nm"), "placenta": (0.81, "um")}  # organiser answers, docs/ORGANISER_ANSWERS.md
 MIN_NM2 = 20_000.0  # FIB-SEM: smallest region listed, as scripts/fibsem_errormaps.py
 MODEL_FILES = ["model.joblib", "model.json", "equal_rank.joblib"]
+# methods fitted on the v2 copies (T033): their files, frozen in models/<dataset>/<method>/ from combiner/<folder>/
+VARIANTS = {"combiner_v2": ("{dataset}_d2_v2", MODEL_FILES),
+            "equal_rank_v2": ("{dataset}_d2_v2", ["equal_rank.joblib"])}
 KEYS = ["dataset", "volume", "pred_id"]
 REPO = Path(__file__).resolve().parents[1]
 
@@ -91,13 +99,18 @@ def units_of(dataset: str) -> list[str]:
     return F.image_ids() if dataset == "fibsem" else list_rois(dataset)
 
 
-def stage_features(dataset: str, units: list[str], out: Path, jobs: int, redo: bool) -> pd.DataFrame:
+def stage_features(dataset: str, units: list[str], out: Path, jobs: int, redo: bool,
+                   need: list[str] = ()) -> pd.DataFrame:
+    """`need`: columns the frozen models read; a cached table without one of them is recomputed."""
     target = out / "3_quality" / f"{dataset}_metrics.parquet"
     if target.exists() and not redo:
         cached = pd.read_parquet(target)
-        if set(cached["volume"]) == set(units):
+        lacking = [c for c in need if c not in cached]
+        if set(cached["volume"]) == set(units) and not lacking:
             print(f"{dataset}: features cached ({len(cached)} predictions)")
             return cached
+        if lacking:
+            print(f"{dataset}: cached features lack {lacking[:5]}; recomputing")
     t = time.time()
     if dataset == "fibsem":
         parts = Parallel(n_jobs=jobs, verbose=2)(delayed(_features_fibsem)(u) for u in units)
@@ -118,31 +131,65 @@ def stage_features(dataset: str, units: list[str], out: Path, jobs: int, redo: b
 # ---------- 2. scores (deliverable 1) ----------
 
 def freeze_models(dataset: str, src_root: Path, out: Path) -> tuple[Path, dict[str, str]]:
-    """Copy the frozen combiner of `dataset` into the output once; later runs score with that copy."""
+    """Copy the frozen models of `dataset` into the output once; later runs score with that copy.
+    v1: `models/<dataset>/<file>`; a v2 method (`VARIANTS`): `models/<dataset>/<method>/<file>`."""
     dst, src = out / "models" / dataset, src_root / dataset
-    if not all((dst / f).exists() for f in MODEL_FILES):
-        dst.mkdir(parents=True, exist_ok=True)
-        for f in MODEL_FILES:
-            shutil.copy2(src / f, dst / f)
-        print(f"{dataset}: froze the models of {src} into {dst}")
-    hashes = {f: _sha(dst / f) for f in MODEL_FILES}
-    if src.exists() and any(_sha(src / f) != h for f, h in hashes.items() if (src / f).exists()):
-        print(f"note: {src} has changed since it was frozen; the frozen copy in {dst} is used")
+    sources = {f: src / f for f in MODEL_FILES}
+    for m, (folder, files) in VARIANTS.items():
+        if m in METHODS[dataset]:
+            sources |= {f"{m}/{f}": src_root / folder.format(dataset=dataset) / f for f in files}
+    new = [f for f in sources if not (dst / f).exists()]
+    for f in new:
+        (dst / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sources[f], dst / f)
+    if new:
+        print(f"{dataset}: froze {', '.join(new)} into {dst}")
+    hashes = {f: _sha(dst / f) for f in sources}
+    if any(s.exists() and _sha(s) != hashes[f] for f, s in sources.items()):
+        print(f"note: a source of {dst} has changed since it was frozen; the frozen copy is used")
     return dst, hashes
+
+
+def model_columns(dataset: str, model_dir: Path) -> list[str]:
+    """Every feature column a frozen model of `dataset` reads (v1 columns renamed in v2 count as their v2 twin)."""
+    cols = list(combine.load(model_dir / "model").columns)
+    cols += list(joblib.load(model_dir / "equal_rank.joblib").reference)
+    for m in METHODS[dataset]:
+        if m == "combiner_v2":
+            cols += combine.load(model_dir / m / "model").columns
+        if m in VARIANTS:
+            cols += list(joblib.load(model_dir / m / "equal_rank.joblib").reference)
+    cols = [combine_scores.RENAMED_V2.get(c, (c,))[0] for c in cols]
+    return list(dict.fromkeys(cols))
+
+
+def _combined(model: combine.Combiner, eq: combine.EqualRank, rows: pd.DataFrame) -> np.ndarray:
+    """Combiner score; exact ties of the shallow model are broken by the equal-rank score, as in combine_scores.py."""
+    return (model.score(rows) + combine_scores.TIE_EPS * eq.score(rows)) / (1 + combine_scores.TIE_EPS)
 
 
 def stage_scores(dataset: str, feats: pd.DataFrame, model_dir: Path, out: Path) -> pd.DataFrame:
     model = combine.load(model_dir / "model")
     eq = joblib.load(model_dir / "equal_rank.joblib")
-    missing = [c for c in model.columns if c not in feats]
-    if missing:
-        print(f"warning: {dataset}: {len(missing)} model columns missing, scored as NaN: {missing[:5]}")
-    s_eq = eq.score(feats)
+    # the v1 models read some columns that T031's v2 features renamed (placenta frag_share -> ctx_frag_share)
+    v1, filled = combine_scores.with_v1_columns(feats, model.columns + list(eq.reference))
+    if filled:
+        print(f"{dataset}: v1 models read {'; '.join(filled)}")
+    models = {"combiner": (model, eq, v1), "equal_rank": (None, eq, v1)}
+    for m in METHODS[dataset]:
+        if m in VARIANTS:
+            models[m] = (combine.load(model_dir / m / "model") if m == "combiner_v2" else None,
+                         joblib.load(model_dir / m / "equal_rank.joblib"), feats)
+    for m, (cm, e, rows) in models.items():  # a model column missing here would be scored as NaN, silently
+        missing = [c for c in (cm.columns if cm else []) + list(e.reference) if c not in rows]
+        if missing and m in METHODS[dataset]:
+            raise SystemExit(f"{dataset}: {m} reads columns the feature table lacks: {missing[:5]}")
     values = {
         "geomean": lambda: global_score.geometric_mean(feats[global_score.FEATURES[dataset]]).to_numpy(),
-        # exact ties of the shallow model are broken by the equal-rank score, as in combine_scores.py
-        "combiner": lambda: (model.score(feats) + combine_scores.TIE_EPS * s_eq) / (1 + combine_scores.TIE_EPS),
-        "equal_rank": lambda: s_eq,
+        "combiner": lambda: _combined(model, eq, v1),
+        "equal_rank": lambda: eq.score(v1),
+        "combiner_v2": lambda: _combined(models["combiner_v2"][0], models["combiner_v2"][1], feats),
+        "equal_rank_v2": lambda: models["equal_rank_v2"][1].score(feats),
     }
     scores = pd.concat([feats[KEYS].assign(method=m, score=values[m]()) for m in METHODS[dataset]], ignore_index=True)
     scores["rank"] = combine_scores.ranks(scores).astype(int)
@@ -267,7 +314,7 @@ def stage_review(dataset: str, scores: pd.DataFrame, feats: pd.DataFrame, region
 
     Writes `4_review/volumes_<dataset>.csv` (one row per volume: tier, action, reason and the signals) and
     `4_review/review_<dataset>.csv` (the expert list: one row per volume and region, in the order to look at them)."""
-    main, other = review.REVIEW_METHODS[dataset]
+    main, other = METHODS[dataset][:2]  # the default and the method it is compared with (T033)
     r = review.volume_order(scores, main, other)
     if dataset == "placenta":
         warn = feats.set_index(["volume", "pred_id"])["warn_texture"]
@@ -323,8 +370,8 @@ What each method does, what it is good at and where it fails: `POC.md`.
 | 3. Quality metrics and maps of likely wrong regions | `3_quality/<dataset>_metrics.csv`: every feature of every prediction (higher is better; `ctx_` columns describe the image, they are not quality). Maps in `3_quality/maps/<dataset>/<volume>_pred_<id>.tif` (float32, same shape as the prediction, 0 = confident), with region lists `3_quality/<dataset>_regions.csv` |
 | 4. Strategy for prioritising expert review | `4_review/review_<dataset>.csv`: the expert list, one row per volume or image and flagged region of its picked prediction, in the order to look at them (tier, action, reason, region, its size and place). `4_review/volumes_<dataset>.csv`: one row per volume or image with the signals behind its tier. Rule below |
 
-## Methods (both are always written; the default is used for the review list and the 3D maps)
-| dataset | predictions | default | other |
+## Methods (all are always written; the default is used for the review list and the 3D maps)
+| dataset | predictions | default | other (the review compares the default with the first one) |
 |---|---|---|---|
 {methods}
 
@@ -372,13 +419,14 @@ Slow stages are cached here; add `--redo` to recompute them. The combiners used 
 def write_readme(out: Path, manifest: dict) -> None:
     names = {"cryoet": "cryo-ET", "placenta": "placenta", "fibsem": "FIB-SEM"}
     rows = [f"| {names[d]} | {v['n_predictions']} in {v['n_volumes']} {'images' if d == 'fibsem' else 'ROIs'} | "
-            f"`{METHODS[d][0]}` | `{METHODS[d][1]}` |" for d, v in manifest["datasets"].items()]
+            f"`{METHODS[d][0]}` | {', '.join(f'`{m}`' for m in METHODS[d][1:])} |"
+            for d, v in manifest["datasets"].items()]
     g = manifest["git"]
     (out / "README.md").write_text(README.format(
         when=manifest["finished"], commit=g["commit"], branch=g["branch"],
         dirty=" (with uncommitted changes)" if g["uncommitted_changes"] else "", data=paths.DATA_DIR,
         methods="\n".join(rows), review_methods=", ".join(
-            f"{names[d]} `{m}` (compared with `{o}`)" for d, (m, o) in review.REVIEW_METHODS.items()),
+            f"{names[d]} `{METHODS[d][0]}` (compared with `{METHODS[d][1]}`)" for d in manifest["datasets"]),
         small="Small means under 500 voxels (cryo-ET) or 1000 (placenta).", out=out), encoding="utf-8")
 
 
@@ -404,9 +452,9 @@ def main() -> None:
     for dataset in args.dataset or DATASETS:
         t0, times = time.time(), {}
         units = units_of(dataset)[: args.limit]
-        feats = stage_features(dataset, units, out, args.jobs, args.redo)
-        times["features"] = time.time() - t0
         model_dir, hashes = freeze_models(dataset, models, out)
+        feats = stage_features(dataset, units, out, args.jobs, args.redo, need=model_columns(dataset, model_dir))
+        times["features"] = time.time() - t0
         scores = stage_scores(dataset, feats, model_dir, out)
         stage_rankings(dataset, scores, units, args.limit is not None, out)
         t1 = time.time()
@@ -425,8 +473,8 @@ def main() -> None:
             "picks_differ_between_methods": int(rev["methods_disagree"].sum()),
             "review_tiers": {int(k): int(v) for k, v in rev["tier"].value_counts().sort_index().items()},
             "seconds": {k: round(v) for k, v in times.items()}}
-        print(f"{dataset}: done in {times['total']:.0f} s; the two methods pick differently in "
-              f"{int(rev['methods_disagree'].sum())} of {len(rev)}")
+        print(f"{dataset}: done in {times['total']:.0f} s; {METHODS[dataset][0]} and {METHODS[dataset][1]} pick "
+              f"differently in {int(rev['methods_disagree'].sum())} of {len(rev)}")
 
     manifest |= {"finished": time.strftime("%Y-%m-%d %H:%M"), "git": _git(), "data_dir": str(paths.DATA_DIR)}
     mfile.write_text(json.dumps(manifest, indent=1))

@@ -74,7 +74,7 @@ Chosen variant per dataset (by the rule above, before any key or GT run):
 - placenta: **equal_rank_v2** (2026-12-17, exam tables of T031). See "Placenta exam results" below.
 - FIB-SEM: **d2_v1** (2026-12-17, exam tables of T031), i.e. the frozen T013 combiner already in the backup (T025).
   See "FIB-SEM exam results" below.
-- cryo-ET: waits for T031's v2 and exam tables (about 16:45).
+- cryo-ET: **d2_v2** (2026-12-17 21:10, exam tables of T031). See "Cryo-ET exam results" below.
 
 Two changes made after the rule was written and before any exam number was seen (the rule was not yet committed;
 its text is unchanged):
@@ -161,6 +161,107 @@ equal on every v1 column), so no column had to be filled.
 - Depth 3 against depth 2: no gain on either copies version; d3 has fewer exact ties (0.41 to 0.33 on v1).
 - Same top-1 with d2_v1: d3_v1 154/169, d2_v2 142/169, d3_v2 128/169, equal ranks 124-126/169.
 - Fit command at 2 threads: d2_v2 11 min, d3_v2 5 min (other sessions running).
+
+## Cryo-ET exam results (2026-12-17; v2 and exam tables from T031; no GT)
+Exam damages: `boundary_jitter`, `class_dropped`, `filled_ring` (752 copies each), 47 groups in 5 folds fixed by
+group name. v2 adds `fit_fail_share`, `missed_ring_mass`, `oversized_share`; no v1 column was renamed, and the v1, v2
+and exam originals are equal on every shared column. v2 fits ran with `OMP_NUM_THREADS=6` (T031 finished).
+
+| method | held-out pair acc | unseen LODO | jitter | class dropped | filled ring | exam mean (SE) | near / exact ties |
+|---|---|---|---|---|---|---|---|
+| equal_rank_v1 | 0.660 | | 0.900 | 0.807 | 0.796 | 0.834 (0.008) | 0.32 / 0.00 |
+| equal_rank_v2 | 0.743 | | 0.957 | 0.882 | 0.913 | 0.917 (0.010) | 0.38 / 0.00 |
+| d2_v1 | 0.957 | 0.771 | 0.981 | 0.709 | 0.977 | 0.889 (0.012) | 0.81 / 0.66 |
+| **d2_v2** | 0.960 | 0.825 | 0.994 | 0.953 | 0.980 | **0.976 (0.007)** | 0.40 / 0.11 |
+| d3_v1 | 0.964 | 0.793 | 0.987 | 0.818 | 0.976 | 0.927 (0.007) | 0.72 / 0.38 |
+| d3_v2 | 0.968 | 0.852 | 0.992 | 0.956 | 0.984 | 0.977 (0.006) | 0.38 / 0.09 |
+
+- Rule: equal_rank_v2 beats equal_rank_v1 (+0.083, SE 0.007); d2_v1 does not beat equal_rank_v2 (-0.029, SE 0.013);
+  d2_v2 does (+0.058, SE 0.011); then d3_v1 (-0.049, SE 0.006) and d3_v2 (+0.002, SE 0.002) do not beat d2_v2.
+  Choice: d2_v2.
+- The gain of v2 is mostly `class_dropped` (0.71 to 0.95 at depth 2): the new `missed_ring_mass` (rings in the image
+  with no object) is built for removed vesicles, and `class_dropped` removes all objects in a region. That exam damage
+  is close to the training damage `remove_vesicle`, so it tests v2's features less independently than the others.
+- v2 also fixes the exact ties (0.66 to 0.11 of tomograms at depth 2) and lifts the unseen damages T019/T027 worried
+  about: `remove_vesicle` 0.42 to 0.60, `other_volume` 0.81 to 0.96 (`merge_vesicles` 0.52 to 0.68, not like for like).
+- Size: `fit_fail_share` (follows prediction size, rho -0.83 within a tomogram) enters the top 5 importances of both
+  v2 models, at 0.028 and 0.024, behind `thickness`, `frag_voxel_share`, `precision` and `missed_ring_mass`. Not at the
+  top; to watch in the GT run.
+- Depth 3 again gives nothing over depth 2 on the same copies (+0.002, SE 0.002).
+- Same top-1 as today's cryo-ET combiner (d2_v1): d2_v2 only 22/47, d3_v2 21/47. The choice changes most picks.
+
+## FIB-SEM key check (run once, 2026-12-17, after d2_v1 was committed as the choice; nothing changed after it)
+`scripts/fibsem_key_check.py` (tested first on a random key: every method 25-29%). Pick = rank-1 slot of each method;
+the d2_v1 picks were checked equal to the frozen backup's `combiner/fibsem/fibsem_picks.csv`. Spread: 95% bootstrap
+over the 74 look-alike groups (36 groups plus single images). Outputs in `$RESULTS_DIR/max/combiner/key_check/`.
+
+| method | correct / 169 | accuracy | 95% over groups | mean over groups | groups with no right pick | wrong picks to model_1 / 2 / 3 |
+|---|---|---|---|---|---|---|
+| **d2_v1 (chosen)** | 48 | 28.4% | 19.7-37.9% | 24.3% | 61% | 78 / 9 / 34 |
+| d2_v2 | 44 | 26.0% | 17.6-35.3% | 26.1% | 61% | 72 / 15 / 38 |
+| d3_v1 | 51 | 30.2% | 20.5-40.5% | 25.7% | 64% | 75 / 11 / 32 |
+| d3_v2 | 38 | 22.5% | 15.1-30.6% | 25.1% | 64% | 75 / 14 / 42 |
+| equal_rank_v1 | 57 | 33.7% | 23.5-44.7% | 30.9% | 57% | 78 / 4 / 30 |
+| equal_rank_v2 | 56 | 33.1% | 23.0-44.0% | 30.3% | 58% | 80 / 4 / 29 |
+
+References: chance 25%; consensus 28-36%; sam's random forest 82% (trained on the key, so not comparable).
+
+- The chosen combiner does not beat chance by more than the spread over groups: 28.4%, interval 19.7-37.9%. No
+  variant does. What the copies measure (held-out pair accuracy 0.98) does not carry over to telling the proofread
+  label from the model labels.
+- Most wrong picks go to `model_1` (78 of 121 for d2_v1): the proofread label and `model_1` take 126 of the 169 picks
+  (75%). Our features separate the good labels from the poor ones but not the proofread one from the best model.
+- Equal ranks do better than every combiner (33-34%), within the same spread. The selection rule chose against them
+  on the exam damages; the key is not used to revisit that choice.
+- Where d2_v1 and equal_rank_v1 differ (43 images), equal ranks are right in 21 and d2_v1 in 12.
+- For the presentation: a proof of concept that does not solve the FIB-SEM pick, reported as it came out.
+
+## 3D GT check (run once, 2026-12-17, after the cryo-ET choice d2_v2 was committed in 2e13eac; nothing changed after it)
+`scripts/evaluate.py --scores combiner/gt_check/t033_scores_3d.parquet` (every variant, plus `geomean` from the
+backup as the previous default; all 376 cryo-ET and 200 placenta predictions). GT volumes: cryo-ET 008, 020, 024, 030,
+042; placenta WL011, WL019. Per-volume table: `combiner/gt_check/eval_t033_scores_3d.csv`, log `evaluate_run.log`.
+
+| dataset | yardstick | method | mean rho | min rho | top-1 |
+|---|---|---|---|---|---|
+| cryo-ET | Dice | **d2_v2 (chosen)** | 0.41 | 0.19 | 2/5 |
+| cryo-ET | Dice | d2_v1 (backup combiner) | 0.32 | 0.05 | 0/5 |
+| cryo-ET | Dice | d3_v2 | 0.48 | 0.19 | 2/5 |
+| cryo-ET | Dice | equal_rank_v2 | 0.47 | 0.26 | 0/5 |
+| cryo-ET | Dice | geomean (T010, not a candidate) | 0.67 | 0.48 | 1/5 |
+| cryo-ET | object F1 | **d2_v2 (chosen)** | 0.43 | -0.14 | 0/5 |
+| cryo-ET | object F1 | d2_v1 | 0.41 | 0.14 | 1/5 |
+| cryo-ET | object F1 | d3_v1 / d3_v2 | 0.54 / 0.53 | 0.31 / 0.36 | 0/5 |
+| cryo-ET | object F1 | geomean | 0.44 | -0.07 | 1/5 |
+| placenta | Dice | **equal_rank_v2 (chosen)** | -0.12 | -0.12 | 0/2 |
+| placenta | Dice | d2_v1 / geomean | -0.05 / -0.05 | -0.56 / -0.59 | 0/2 / 1/2 |
+| placenta | background Dice | **equal_rank_v2 (chosen)** | 0.32 | 0.26 | 0/2 |
+| placenta | background Dice | d2_v1 / geomean | 0.40 / 0.38 | 0.04 / 0.01 | 0/2 / 1/2 |
+
+- Cryo-ET: the v2 copies help against the backup combiner (Dice rho 0.32 to 0.41, top-1 0/5 to 2/5), as the exam
+  damages said. But the T010 geometric mean, which no copies-trained method was compared against in the rule, ranks
+  best by Dice (0.67, lowest volume 0.48). By object F1 the depth-3 models rank best (0.53-0.54), the opposite of the
+  exam damages, where depth 3 gave nothing. Five volumes of 8-10 predictions: differences of 0.1 in mean rho are
+  within what one volume can swing.
+- Placenta: with two GT volumes nothing is separated. No method ranks tissue Dice right (all means <= 0); by
+  background Dice the chosen equal_rank_v2 is the steadiest (0.26 and 0.38) but not the best on average.
+- Nothing is changed after this run: the choices stay cryo-ET d2_v2, placenta equal_rank_v2, FIB-SEM d2_v1. What the
+  GT run shows is reported as it came out, including that the earlier geomean default does better on cryo-ET Dice.
+
+## Deliverables
+Redone on main 5512d91 (T031, T035, T037 merged), which rewrote `scripts/deliverables.py`:
+- Methods: cryo-ET `combiner_v2` (default = d2_v2), `geomean`, `combiner`; placenta `equal_rank_v2` (default),
+  `geomean`, `combiner`; FIB-SEM `combiner` (= d2_v1), `equal_rank`, unchanged. The default drives the review order
+  and the 3D maps; the review compares it with the second method (`METHODS[:2]`, in place of
+  `review.REVIEW_METHODS`, which is left as it is).
+- v2 methods are frozen from `combiner/<dataset>_d2_v2/` into `models/<dataset>/<method>/`; `combiner_v2` breaks its
+  exact ties with the v2 equal ranks, as `combine_scores.py` does.
+- T031's `make_copies.py` now writes placenta `ctx_frag_share` instead of `frag_share`, so the v1 placenta combiner
+  would have scored that feature as NaN: the v1 models read `frag_share = -ctx_frag_share`
+  (`combine_scores.with_v1_columns`). Any model column still missing stops the run; a cached feature table that
+  lacks a column a frozen model reads is recomputed.
+- Checked in a scratch folder (2 placenta ROIs, 2 cryo-ET tomograms, no 3D maps): `equal_rank_v2` and `combiner_v2`
+  equal `combine_scores.py`'s scores to the last digit; geomean and combiner equal the backup's. All 40 tests pass.
+  `submission/` itself has not been rerun.
 
 ## Notes
 - Depth 2 on v1 copies is the backup (T025). Depth 3 on v1 can start now; v2 waits for T031.
