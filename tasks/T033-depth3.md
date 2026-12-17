@@ -72,7 +72,8 @@ Rule, applied per dataset by `scripts/compare_variants.py` (`select`):
 
 Chosen variant per dataset (by the rule above, before any key or GT run):
 - placenta: **equal_rank_v2** (2026-12-17, exam tables of T031). See "Placenta exam results" below.
-- FIB-SEM: waits for T031's v2 and exam tables (about 15:15).
+- FIB-SEM: **d2_v1** (2026-12-17, exam tables of T031), i.e. the frozen T013 combiner already in the backup (T025).
+  See "FIB-SEM exam results" below.
 - cryo-ET: waits for T031's v2 and exam tables (about 16:45).
 
 Two changes made after the rule was written and before any exam number was seen (the rule was not yet committed;
@@ -134,6 +135,32 @@ v2 fits ran with `OMP_NUM_THREADS=2`.
   monotone constraint. The move to context did help unseen `dilate` (0.53 to 0.64), and `speckle` fell (0.92 to 0.64).
 - Depth 3 against depth 2: no difference on either copies version (within one SE).
 - Same top-1, equal_rank_v2 against d2_v1 (today's placenta combiner): 7/20.
+
+## FIB-SEM exam results (2026-12-17; v2 and exam tables from T031; no key, no GT)
+Exam damages: `boundary_jitter` (1352 copies), `class_dropped_gis` and `class_dropped_vacuum` (676 each), 74 groups in
+5 folds fixed by group name. v2 fits ran with `OMP_NUM_THREADS=2`. No v1 column was renamed in v2 (v1 and v2 originals
+equal on every v1 column), so no column had to be filled.
+
+| method | held-out pair acc | unseen LODO | jitter | GIS dropped | vacuum dropped | exam mean (SE) | near / exact ties |
+|---|---|---|---|---|---|---|---|
+| equal_rank_v1 | 0.856 | | 0.997 | 0.144 | 0.055 | 0.399 (0.016) | 0.29 / 0.00 |
+| equal_rank_v2 | 0.863 | | 0.997 | 0.146 | 0.058 | 0.400 (0.015) | 0.29 / 0.00 |
+| **d2_v1** | 0.977 | 0.793 | 0.934 | 0.833 | 0.017 | **0.594 (0.027)** | 0.53 / 0.41 |
+| d2_v2 | 0.976 | 0.798 | 0.953 | 0.557 | 0.049 | 0.520 (0.055) | 0.53 / 0.33 |
+| d3_v1 | 0.977 | 0.785 | 0.937 | 0.751 | 0.009 | 0.566 (0.023) | 0.45 / 0.33 |
+| d3_v2 | 0.977 | 0.795 | 0.958 | 0.510 | 0.154 | 0.541 (0.052) | 0.49 / 0.13 |
+
+- Rule: equal_rank_v2 beats equal_rank_v1 (+0.0015, SE 0.0006); d2_v1 beats equal_rank_v2 (+0.194, SE 0.020); then
+  nothing beats d2_v1 (d2_v2 -0.075, SE 0.053; d3_v1 -0.029, SE 0.016; d3_v2 -0.054, SE 0.047). Choice: d2_v1.
+- `class_dropped_vacuum` is a blind spot of every method (pair accuracy 0.01-0.15): with the vacuum windows folded
+  into background the label looks cleaner to our features (median change in IQR, + = better: `dark_lamella_share`
+  +0.81, `looks_vac_as_lam_share` +0.80, `looks_vac_as_gis_share` +0.59, `looks_gis_as_vac_share` +0.46). Nothing
+  penalises a missing class. Worth a feature (class present in the image but absent from the label) after the key.
+- `class_dropped_gis` separates the variants: v1 combiners 0.75-0.83, v2 0.51-0.56, equal ranks 0.15. The v2 drop is
+  uneven over folds (d2_v2 0.17-0.98), so v2's new features or the blur-tell change cost something here; not chased.
+- Depth 3 against depth 2: no gain on either copies version; d3 has fewer exact ties (0.41 to 0.33 on v1).
+- Same top-1 with d2_v1: d3_v1 154/169, d2_v2 142/169, d3_v2 128/169, equal ranks 124-126/169.
+- Fit command at 2 threads: d2_v2 11 min, d3_v2 5 min (other sessions running).
 
 ## Notes
 - Depth 2 on v1 copies is the backup (T025). Depth 3 on v1 can start now; v2 waits for T031.
