@@ -136,6 +136,30 @@ To check the methods against the key and the GT yourself, use `scripts/fibsem_ke
 - **What the scores mean.** They rank the predictions of one image or volume. They are not an estimate of Dice, and
   scores from different volumes cannot be compared.
 
+## Work before the official start
+The hackathon started on Tuesday 2026-12-15 at 15:00 CET. Before that, we only prepared:
+- we downloaded the data;
+- we set up the repository: environment, path and TIFF-reading helpers, the download script, and the working rules
+  for the team and for our coding agents;
+- we looked at the data of several candidate challenges. Overview notebooks on 2026-12-14 are not in the repository;
+  their findings are in `docs/SUBJECTS.md`. The first-look notebooks `notebooks/max/01-03` were committed before 15:00
+  on 2026-12-15.
+
+These describe the data: classes, sizes, how the predictions differ, and how often agreement between labels finds the
+FIB-SEM proofread label. No quality check, model or result of this submission was written before the start. The git
+history gives the exact times.
+
+## Data and credits
+- Data: the three challenge datasets prepared by Michele Darrow, Mark Basham and Angus Kirkland (Rosalind Franklin
+  Institute), Zenodo records [24786597](https://zenodo.org/records/24786597) (FIB-SEM),
+  [24830753](https://zenodo.org/records/24830753) (cryo-ET) and [24831145](https://zenodo.org/records/24831145)
+  (placenta). The cryo-ET ground truth comes from Glyn et al. 2025, Cell Reports Methods; the placenta volumes from
+  BioImage Archive S-BIAD4303. We did not use the extra ground truth of S-BIAD4303, nor the public FIB-SEM source
+  record, as the organisers asked.
+- Code: our own, on the open-source Python libraries listed in `pyproject.toml` (NumPy, SciPy, pandas,
+  scikit-image, scikit-learn, tifffile and others). No pretrained models are used: the only fitted models are the
+  small ones in `models/`, trained on our own damaged copies.
+
 ## Repository map
 | path | content |
 |---|---|
