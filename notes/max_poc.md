@@ -61,6 +61,13 @@ The choice used only damaged copies, never the GT or the key:
 So no method beats chance by more than the spread between groups. Most wrong picks go to one model's label
 (`model_1`): our features separate good labels from poor ones, but not the proofread label from the best model.
 
+Read after the key check, to understand the misses (`scripts/fibsem_model_closeness.py`; nothing was chosen from it):
+- `model_1` is the model label closest to the proofread one: 0.33% of pixels differ on average (`model_2` 0.44%,
+  `model_3` 0.87%; mean class Dice 0.971, 0.967, 0.950), and it is the closest model in 104 of 169 images.
+- The default picks the proofread label or `model_1` in **74.6%** of images (95% over groups 64.7-84.3%, chance 50%);
+  equal ranks 79.9% (69.7-88.6%). So in practice the score picks the best-performing model's label, not the
+  expert's correction of it.
+
 **3D, against the GT** (cryo-ET 5 tomograms, placenta 2 ROIs, 8-10 predictions each). Spearman rho between score and
 Dice, mean over volumes:
 
@@ -81,6 +88,13 @@ Dice, mean over volumes:
   cannot say which is right, so disagreement is a signal in the review order.
 - **Maps and review order**: described in the README. The 3D maps are drawn for the prediction the default ranks
   first.
+
+## How the data biases this
+The predictions are not independent models. Every 3D prediction is a degraded copy of the GT (synthetic damage or a
+retrained model, organisers' answer); every cryo-ET GT tomogram has 4 strict subsets, 2 strict supersets and 2
+speckled predictions; the four FIB-SEM labels differ on about 0.5% of pixels. Our training copies are damaged the same
+way, so the learned scores are tuned to this kind of error and may do worse on independent models. The best
+predictions of a volume are within 0.02-0.05 Dice of each other, so their order is close to noise for any method.
 
 ## What we would do next
 - A feature for a class that the image shows but the label leaves out (the vacuum blind spot).

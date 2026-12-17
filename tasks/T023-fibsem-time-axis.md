@@ -2,7 +2,7 @@
 id: T023
 title: "FIB-SEM time axis: order the repeat images of a lamella, milling context for cracks"
 owner: max
-status: doing
+status: dropped
 branch: max/T023-fibsem-time-axis
 depends: [T011]
 ---
@@ -24,3 +24,8 @@ as a faint line in the earlier ones. Proposed, exploratory; not started.
 - Ask the organisers first whether the hidden test set holds new exposures of the same lamellae. If not, this
   cannot be used for the score, only for the write-up.
 - Some repeats look almost identical (img_0002, img_0086), so the time steps may be small.
+
+## Dropped (2026-12-17, at the freeze)
+The first step was the question to the organisers: does the hidden test set hold new exposures of the same lamellae?
+It was not in the email we sent them (docs/ORGANISER_ANSWERS.md), so it was never asked, and without the answer the
+time axis could only serve the write-up. Not started; no code. Worktree removed at the freeze.

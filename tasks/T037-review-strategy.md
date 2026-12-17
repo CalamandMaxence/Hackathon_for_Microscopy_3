@@ -59,6 +59,8 @@ Threads: T031, T033 and T035 run at the same time. Keep this task to about 4, sh
 - Appearance gives 72% of FIB-SEM review regions, many caused by the image rather than the label (T011): read the list
   per check, or with appearance last.
 - Agree with sam that "best two nearly tied" is not agreement (it reads scores computed one label at a time).
+  Confirmed by sam (2026-12-17): near ties and "two methods disagree on the best prediction" compare scores, each
+  computed from one image and one label, so neither is agreement between predictions.
 
 ## Results, part 1: FIB-SEM (2026-12-17)
 Code: `src/hack/features/review.py` (the rule: `volume_order`, `CHECK_ORDER`, `order_regions`, `review_list`;
