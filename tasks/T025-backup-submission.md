@@ -2,7 +2,7 @@
 id: T025
 title: "Backup submission: one tool that writes the four deliverables, as a proof of concept"
 owner: max
-status: doing
+status: done
 branch: max/T025-backup-submission
 depends: [T010, T013]
 ---
