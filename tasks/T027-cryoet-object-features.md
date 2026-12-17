@@ -41,11 +41,11 @@ pass the damage test before it goes into the copies (T031).
 ## Results (2026-12-17)
 Code: `src/hack/features/cryoet_objects.py` (`object_table` per object and object-slice, also for T035;
 `object_features`), `cryoet_wall.covered` (moved out of `vesicle_recall`, values unchanged on CryoET001/044),
-`scripts/cryoet_objects_damage_test.py`, `tests/test_cryoet_objects.py`, notebook `notebooks/max/08_cryoet_objects`.
+`scripts/cryoet_objects_damage_test.py`, `tests/test_cryoet_objects.py`, notebook `notebooks/max/09_cryoet_objects`.
 All four features are in `scripts/cryoet_features.py` -> `global_score/cryoet_features.parquet` (`global_score.py`
 still uses the wall features only).
 
-**Check by eye** (notebook 08, 336 predictions of the 42 tomograms without GT):
+**Check by eye** (notebook 09, 336 predictions of the 42 tomograms without GT):
 - object width median 26 voxels (quartiles 23, 29), 95% under 43. The cutoff of 44 flags 4.6% of objects, holding 14%
   of label voxels. 23% of predictions have none. There is no knee in the curve, so the cutoff rests on the prior.
 - widest objects (115-175) are chains of vesicles joined through other slices: real merges in the predictions.
