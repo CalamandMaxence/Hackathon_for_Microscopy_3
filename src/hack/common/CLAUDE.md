@@ -7,4 +7,8 @@ Shared by both people. Changes here are small, in their own commit, and announce
   `find_duplicates`, `dice`, `iou`.
 - `roi.py`: `load_roi(dataset, volume)` -> lazy `ROI` (image memmap, predictions one at a time, GT or None),
   `list_rois`, `gt_rois`, `ROI.duplicates()`.
+- `combine.py`: `fit(copies) -> Combiner` (shallow monotone gradient boosting on quality + `ctx_` columns, trained
+  on copies, never on GT), `Combiner.score(rows)`, `save`/`load`, `split_columns`, `EqualRank` baseline.
+  `combine_checks.py`: `group_cv`, `leave_kind_out`, `partial_dependence`, `importance`, `spectral_weights`,
+  `fake_copies`. Tests: `uv run --with pytest pytest tests/test_combine.py`.
 Do not add subject-specific logic here; put it in an area folder.
