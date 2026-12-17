@@ -298,6 +298,8 @@ display(pd.DataFrame({k: object_features(m, cands) for k, m in copies.items()}).
 #   predictions miss at least one clear vesicle.
 # - **The damage demo** moves the features the expected way: merging lowers `oversized_share` and `fit_fail_share`,
 #   removing lowers `missed_ring_strength` and `missed_ring_mass`.
-# - **The full damage test** (T027 task file): only `missed_ring_mass` passes (98 % of removals). `oversized_share`
-#   drops in 44 % of merges, but most `merge_vesicles` copies bridge a vesicle to a speck; when two vesicles that
-#   share slices are bridged, 14 of 16 become wider than 44 voxels.
+# - **The full damage test** (T027 task file): in the first run only `missed_ring_mass` passed (98 % of removals),
+#   because most `merge_vesicles` copies bridged a vesicle to a speck. After fixing the damage (vesicles of 500
+#   voxels or more, sharing a slice, centres at most 58 voxels apart), `oversized_share` (86 %), `fit_fail_share`
+#   (98 %) and `missed_ring_mass` (99 %) pass; `missed_ring_strength` (71 %) does not. The demo above uses the
+#   fixed damage.

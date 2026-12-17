@@ -3,7 +3,8 @@ drawn as one or left out?
 
 Uses `REFS` random predictions of each of the 42 tomograms **without** ground truth; no ground truth is read. Each
 prediction is damaged through `hack.common.damage.damage` (levels from `KINDS["cryoet"]`):
-- `merge_vesicles`: 1 or 4 pairs of neighbouring objects bridged into one, `REPEATS` times per level,
+- `merge_vesicles`: 1 or 4 pairs of neighbouring vesicles bridged into one, `REPEATS` times per level (vesicles of
+  500 voxels or more sharing a slice, centres at most 58 voxels apart; before the T027 fix any component counted),
 - `remove_vesicle`: 10 % or 30 % of the objects deleted, `REPEATS` times per level,
 - side checks, strong level only, to see how the features take other errors: erode, dilate, miss, add, speckle, shift.
 

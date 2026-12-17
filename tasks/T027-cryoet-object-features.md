@@ -2,7 +2,7 @@
 id: T027
 title: "Cryo-ET object features: merged and removed vesicles"
 owner: max
-status: doing
+status: done
 branch: max/T027-cryoet-object-features
 depends: [T008, T015]
 ---
@@ -84,11 +84,37 @@ so for this damage they are redundant. On the 84 originals their Spearman rho is
 each missed ring by its strength and is not a share. `missed_ring_strength` and `missed_ring_mass`: rho 0.95.
 `oversized_share` and `vesicle_recall`: -0.50. Predictions that draw more merge more but miss less.
 
-Next (decision for max): `missed_ring_mass` goes into the T031 copies. `missed_ring_mass` reads the same ring
-candidates as `vesicle_recall`, which T015 found unstable under blur, so T031 should check the mass under blur too.
+Next (decided: the merge damage was fixed, see the second test below): `missed_ring_mass` goes into the T031
+copies. `missed_ring_mass` reads the same ring candidates as `vesicle_recall`, which T015 found unstable under blur, so T031 should check the mass under blur too.
 For the merge features, either leave them out, or fix `_merge_objects` (shared file `common/damage.py`: bridge only
 objects of `MIN_SIZE` voxels or more that share slices, as touching vesicles do) and run a second damage test under a
 rule written beforehand.
+
+## Second damage test, after fixing `merge_vesicles` (rule fixed 2026-12-17, before the run)
+`damage._merge_objects` now joins only objects of 500 voxels or more (`VESICLE_MIN`) that share a slice and whose
+centres are at most 58 voxels apart (`MERGE_REACH` = 2 x the 29-voxel prior), each vesicle at most once with its
+nearest free neighbour. Same script, same seeds, same rule as the first test: drops in at least 80% of the copies
+where the damage happened (merge: fewer connected components; remove: an object of 500 voxels or more lost), levels
+pooled, NaN counts as a drop. Changing the merge also changes the random draws of the later copies, so all four
+features are judged again on the new run. The first run stays reported above (`cryoet_objects_damage_run1.parquet`).
+
+**Result** (`global_score/cryoet_objects_damage.parquet`): the merge now happens in 332 of 336 copies (313 before).
+
+| feature | damage | drops (effective copies) | all copies | verdict |
+|---|---|---|---|---|
+| `oversized_share` | merge_vesicles | 86% of 332 (mild 74%, strong 98%) | 86% | PASS |
+| `fit_fail_share` | merge_vesicles | 98% of 332 (mild 98%, strong 99%) | 97% | PASS |
+| `missed_ring_strength` | remove_vesicle | 71% of 332 | 71% | FAIL |
+| `missed_ring_mass` | remove_vesicle | 99% of 332 | 98% | PASS |
+
+- `oversized_share` passes on the pooled levels but not at the mild level alone (one merged pair: 74%). Likely
+  reason, seen in the first-run sample (7 of 60) but not checked on this run: when one of the two vesicles already
+  belongs to an oversized object, the share cannot rise.
+- Side checks moved a little, because the random draws changed (e.g. `speckle`: `oversized_share` 50% -> 37%,
+  `add` 99% -> 96%), and tell the same story as in the first run.
+- For T031: `oversized_share`, `fit_fail_share` and `missed_ring_mass` go into the copies. `missed_ring_strength`
+  stays in the feature table but is not used (rho 0.95 with the mass, and it fails). The cryo-ET copies of T015 were
+  made with the old merge, so T031 must rebuild them.
 
 ## Notes
 - Reuse `cryoet_wall.normalise`, `objects`, `fit_rings`, `find_candidates`, and the ring cache in
