@@ -46,8 +46,8 @@ def placenta_root() -> Path:
 
 
 def fibsem_root() -> Path:
-    """Folder holding key.csv, data.csv and labels.csv."""
-    return _root_containing(S1_FIBSEM, "key.csv")
+    """Folder holding data.csv and labels.csv (and key.csv, which a held-out test set does not have)."""
+    return _root_containing(S1_FIBSEM, "data.csv")
 
 
 @functools.cache

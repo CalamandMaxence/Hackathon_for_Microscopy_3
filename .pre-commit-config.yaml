@@ -8,12 +8,12 @@ repos:
     hooks:
       - id: check-added-large-files
         args: ["--maxkb=2000"]
-        exclude: '\.ipynb$'
+        exclude: '\.ipynb$|^submission/|^models/'
       - id: check-merge-conflict
       - id: end-of-file-fixer
-        exclude: '\.ipynb$'
+        exclude: '\.ipynb$|^submission/|^models/'
       - id: trailing-whitespace
-        exclude: '\.ipynb$'
+        exclude: '\.ipynb$|^submission/|^models/'
   - repo: local
     hooks:
       - id: nbstripout-filter-installed

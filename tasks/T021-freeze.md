@@ -2,7 +2,7 @@
 id: T021
 title: "Freeze: figures, video, Drive document, README"
 owner: max
-status: todo
+status: doing
 branch: max/T021-freeze
 depends: [T010, T013]
 ---

@@ -2,7 +2,7 @@
 id: T010
 title: "Combine the kept 3D features into one score, without using the ground truth"
 owner: sam
-status: doing
+status: done
 branch: sam/T010-combine-3d
 depends: [T004, T006, T008]
 ---
@@ -65,3 +65,9 @@ after the damage test. The tables are in T004.
   score (log spread 0.32 against 0.11), so texture decided most of the order (rho with the score 0.86, edge 0.56).
   Notebook 05 recommended the opposite, edge first.
 - **The mean inherited the fault of texture**: it rose by 6 % when the mask was made too large.
+
+## Closed (2026-12-17, by max at the freeze; sam is not changing code any more)
+Every "done when" item is met: `scripts/global_score.py` writes the `geomean` scores, `scripts/evaluate.py` was run on
+the GT volumes (table above), and `scripts/deliverables.py` writes the ranking CSVs with `geomean` as a side method for
+both 3D datasets. Of the items left in tasks/PLAN.md: a common scale across predictions was not done (it would make the
+score depend on the other predictions); WL006/WL007 were looked at in T037 (no label in the central 96 slices).

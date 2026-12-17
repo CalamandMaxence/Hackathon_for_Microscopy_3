@@ -31,9 +31,18 @@ link to the code.
 ## What they did not answer
 - The measure used to judge a ranking (rank correlation with Dice, top-1, or something else).
 - Whether error maps are judged at all, or in what format.
-- How the hidden FIB-SEM test set is scored, and whether it holds new exposures of lamellae we already have.
+- How the hidden FIB-SEM test set is scored. We did not ask: our email only stated our understanding (the aim is to
+  pick the proofread label), and they did not correct it. Whether the test set holds new exposures of lamellae we
+  already have (T023) was never asked.
 - The exact CSV layout: one file per ROI, or one file with the ROIs in blocks. A file with only a `file` column cannot
   say where one ROI ends unless the file names carry the ROI, which they do (for example `WL011_...`). Worth confirming.
+
+## Submission form (read 2026-12-17)
+Each submission needs a short video (about 2 minutes), a 1-2 page project summary, and a **publicly accessible** link
+to the final code (a specific GitHub commit, a ZIP or a notebook) with a README. No pull request is needed: the
+organisers archive the code on the hackathon GitHub and credit the team. The form does not ask for a script to run on
+the hidden FIB-SEM set, or for a CSV layout. We ship both CSV layouts, and the README explains how to run the code on
+new images in the same folder layout, without `key.csv`.
 
 ## What this changes for us
 - **Ranking by agreement with the other predictions is weaker than it looks here.** Our agreement scores benefit from the

@@ -29,22 +29,22 @@ after it. Weights for combining features never come from the GT.
 | T004 | Placenta image features: background and tissue texture, boundary on an edge [C6] | sam | M | T007 | done: edge is the placenta score, texture a warning |
 | T006 | Cryo-ET membrane contrast in a thin shell around each ring [C6] | sam | M | T007 | done: `precision` |
 | T008 | Vesicle shell model: fit per object, membrane along the shell [C4] | sam | M | T007 | dropped after the first version, reasons in its task file; `completeness`, `thickness`, `vesicle_recall` are merged and stay in T010 |
-| T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | T004, T006, T008 (T009 optional) | doing: equal-weight geometric mean merged for cryo-ET and placenta, see below |
+| T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | T004, T006, T008 (T009 optional) | done: `geomean` for cryo-ET and placenta, a side method in the submission |
 | T009 | Structure features: components, fragments, holes, foreground fraction [C7] | max | S | T007 | done: flags, not a ranking |
 | T011 | FIB-SEM loader and rules: layer order, class appearance [C8] | max | M | T007 | done |
 | T013 | Combiner trained on copies, FIB-SEM first, then 3D [C9] | max | M | T011, T015 | done: depth 2, frozen; rest in T025, T033 |
 | T015 | Training copies of our predictions (damage, image changes, misregistration, wrong image) [C3] | max | M | T007, T011 | done |
 | T017 | Missed vesicles: search the image with the shell model, for the write-up [C5] | max | L | T008 | dropped: outside the main scope; the ring search in `notebooks/sam/07` stays in use as `vesicle_recall` |
-| T019 | Exploratory: learn what a vesicle looks like from its tomogram [C11] | max | M | T025 | doing |
-| T021 | Freeze: figures, video, Drive document, README (both) | max | M | T010, T025, T033 | todo |
-| T023 | FIB-SEM time axis: order repeat images of a lamella, context for cracks | max | M | T011 | doing: organiser question first |
-| T025 | Backup submission from today's results, framed as a proof of concept | max | S | T010, T013 | doing |
-| T027 | Cryo-ET object features: merged and removed vesicles | max | M | T008, T015 | doing |
-| T029 | FIB-SEM missing cracks: thin dark lines with no crack label | max | M | T011 | doing |
-| T031 | Copies v2: new features, placenta `frag_share` as context, no blur tell, exam damages (stress test) | max | M | T027, T029 | doing (placenta first) |
-| T033 | Combiner depth 3, comparison of all variants, rule written before the key, then the key once | max | M | T013, T031 | doing (v1 first) |
-| T035 | 3D error maps (cryo-ET, placenta) | max | M | T009, T027 | doing |
-| T037 | Review strategy: which image first, then which region | max | M | T011, T013, T035 | doing (FIB-SEM first) |
+| T019 | Exploratory: learn what a vesicle looks like from its tomogram [C11] | max | M | T025 | done |
+| T021 | Freeze: figures, video, Drive document, README (both) | max | M | T010, T025, T033 | doing |
+| T023 | FIB-SEM time axis: order repeat images of a lamella, context for cracks | max | M | T011 | dropped: the organiser question was never sent |
+| T025 | Backup submission from today's results, framed as a proof of concept | max | S | T010, T013 | done |
+| T027 | Cryo-ET object features: merged and removed vesicles | max | M | T008, T015 | done |
+| T029 | FIB-SEM missing cracks: thin dark lines with no crack label | max | M | T011 | done |
+| T031 | Copies v2: new features, placenta `frag_share` as context, no blur tell, exam damages (stress test) | max | M | T027, T029 | done |
+| T033 | Combiner depth 3, comparison of all variants, rule written before the key, then the key once | max | M | T013, T031 | done: defaults cryo-ET combiner_v2, placenta equal_rank_v2, FIB-SEM combiner |
+| T035 | 3D error maps (cryo-ET, placenta) | max | M | T009, T027 | done |
+| T037 | Review strategy: which image first, then which region | max | M | T011, T013, T035 | done |
 
 Size: S = up to 2 h, M = half a day, L = more.
 

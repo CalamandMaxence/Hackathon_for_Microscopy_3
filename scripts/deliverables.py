@@ -140,6 +140,8 @@ def freeze_models(dataset: str, src_root: Path, out: Path) -> tuple[Path, dict[s
             sources |= {f"{m}/{f}": src_root / folder.format(dataset=dataset) / f for f in files}
     new = [f for f in sources if not (dst / f).exists()]
     for f in new:
+        if not sources[f].exists():  # a fresh clone has no combiner/ folder: use the copy shipped in the repo
+            sources[f] = REPO / "models" / dataset / f
         (dst / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(sources[f], dst / f)
     if new:
