@@ -11,6 +11,17 @@ One interface for every dataset:
 `KINDS[dataset]` lists, for each copy kind, every damage with its (mild, strong) level. `draw(kinds, rng)` picks one,
 mild three times out of four: real model errors are mostly mild.
 
+`EXAM_KINDS[dataset]` lists the exam damages (T031), in the same (mild, strong) form. They are never used in training:
+only `scripts/make_copies.py --exam` makes them, to test whether a combiner learned quality or learned our damages.
+The list was written before any fit and is not changed after seeing a result. No name is shared with `KINDS`.
+- `class_dropped` (3D): every label in a box over all z, centred in-plane on a labelled voxel and covering `level`
+  of the in-plane area, is removed: a whole region missed;
+- `class_dropped_gis`, `class_dropped_vacuum` (FIB-SEM): the whole class merged into its neighbour (GIS to lamella,
+  vacuum windows to background). There is no crack variant: all cracks to lamella is `cracks_deleted` at 1.0;
+- `boundary_jitter`: every boundary moved by a short-range random in-plane displacement of typical size `level`
+  (voxels, or nm for FIB-SEM): a rough, noisy boundary. In 3D the voxel count is kept exactly;
+- `filled_ring` (cryo-ET): a share `level` of the vesicles drawn as solid disks (holes filled slice by slice).
+
 The FIB-SEM damages themselves live in `hack.features.fibsem_damage`; this file only maps names and levels onto them.
 A damage that cannot be placed (for example no crack to delete) returns the label unchanged: compare with the input.
 """
@@ -56,6 +67,15 @@ KINDS: dict[str, dict[str, dict[str, tuple]]] = {
         "image_nuisance": {"noise": (0.1, 0.3), "blur": (0.7, 1.5), "gamma": (0.85, 0.6), "drift": (0.2, 0.5)},
     },
 }
+
+# Exam damages (T031): never in training. Written 2026-12-17, before any fit; not to be changed after a result.
+EXAM_KINDS: dict[str, dict[str, tuple]] = {
+    "placenta": {"class_dropped": (0.10, 0.25), "boundary_jitter": (2, 4)},  # share of the in-plane area; voxels
+    "cryoet": {"class_dropped": (0.10, 0.25), "boundary_jitter": (1, 2), "filled_ring": (0.3, 1.0)},
+    "fibsem": {"class_dropped_gis": (1.0, 1.0), "class_dropped_vacuum": (1.0, 1.0),  # the whole class, no level
+               "boundary_jitter": (30, 80)},  # nm
+}
+JITTER_SIGMA = 2.0  # pixels: correlation length of the jitter displacement, so the boundary is rough, not shifted
 
 
 def draw(kinds: dict[str, tuple], rng: np.random.Generator) -> tuple[str, float, str]:
@@ -122,6 +142,75 @@ def _merge_objects(mask: np.ndarray, pairs: int, rng: np.random.Generator, radiu
     return out
 
 
+def _drop_region(mask: np.ndarray, share: float, rng: np.random.Generator) -> np.ndarray:
+    """Remove every label in a box over all z, centred in-plane on a random labelled voxel, covering `share` of the
+    in-plane area (clipped at the edges)."""
+    out = mask.copy()
+    on = np.flatnonzero(mask)
+    if on.size == 0:
+        return out
+    _, cy, cx = np.unravel_index(rng.choice(on), mask.shape)
+    hy = int(round(np.sqrt(share) * mask.shape[1] / 2))
+    hx = int(round(np.sqrt(share) * mask.shape[2] / 2))
+    out[:, max(cy - hy, 0):cy + hy, max(cx - hx, 0):cx + hx] = False
+    return out
+
+
+def _displacement(shape: tuple[int, int], amp: float, rng: np.random.Generator) -> np.ndarray:
+    """In-plane sample coordinates moved by a smooth random field: std `amp` pixels per axis, correlation
+    `JITTER_SIGMA` pixels."""
+    coords = np.indices(shape, dtype=np.float32)
+    for ax in range(2):
+        f = ndi.gaussian_filter(rng.standard_normal(shape, dtype=np.float32), JITTER_SIGMA)
+        coords[ax] += f * (amp / max(float(f.std()), 1e-6))
+    return coords
+
+
+def _jitter_3d(mask: np.ndarray, amp: float, rng: np.random.Generator) -> np.ndarray:
+    """Rough boundaries with the same voxel count: each slice's signed distance is sampled at displaced points, then
+    cut at the level that keeps the count. Only a band around the boundary can change (the displacement rarely
+    exceeds 4 x `amp`), so the far inside and outside are kept as they are."""
+    reach = 4 * amp + 2
+    keep = mask.copy()
+    band_z, band_yx, band_v = [], [], []
+    for z in np.flatnonzero(mask.reshape(mask.shape[0], -1).any(1)):
+        m = mask[z]
+        sdf = (ndi.distance_transform_edt(m) - ndi.distance_transform_edt(~m)).astype(np.float32)
+        band = np.abs(sdf) <= reach
+        keep[z][band] = False
+        coords = _displacement(m.shape, amp, rng)
+        warped = ndi.map_coordinates(sdf, [c[band] for c in coords], order=1, mode="nearest")
+        band_z.append(np.full(warped.size, z))
+        band_yx.append(np.flatnonzero(band))
+        band_v.append(warped)
+    if not band_v:
+        return mask.copy()
+    z, yx, v = np.concatenate(band_z), np.concatenate(band_yx), np.concatenate(band_v)
+    k = int(mask.sum() - keep.sum())  # voxels the band must hold to keep the count
+    out = keep
+    if k > 0:
+        top = np.argpartition(-v, k - 1)[:k] if k < v.size else np.arange(v.size)
+        y, x = np.unravel_index(yx[top], mask.shape[1:])
+        out[z[top], y, x] = True
+    return out
+
+
+def _fill_rings(mask: np.ndarray, share: float, rng: np.random.Generator) -> np.ndarray:
+    """A share of the vesicles (objects of `VESICLE_MIN` voxels or more) drawn as solid disks: holes filled in-plane,
+    slice by slice."""
+    lab, n = ndi.label(mask, np.ones((3, 3, 3), bool))
+    out = mask.copy()
+    big = np.flatnonzero(np.bincount(lab.ravel())[1:] >= VESICLE_MIN) + 1
+    if big.size == 0:
+        return out
+    boxes = ndi.find_objects(lab)
+    for i in rng.permutation(big)[:max(int(np.ceil(share * big.size)), 1)]:
+        box = boxes[i - 1]
+        for k, plane in enumerate(lab[box] == i):
+            out[box][k] |= ndi.binary_fill_holes(plane)
+    return out
+
+
 def damage_3d(mask: np.ndarray, kind: str, level: float, rng: np.random.Generator) -> np.ndarray:
     if kind == "miss":
         return mask & ~noise_patches(mask, level, PATCH, rng)
@@ -141,6 +230,12 @@ def damage_3d(mask: np.ndarray, kind: str, level: float, rng: np.random.Generato
         return _remove_objects(mask, level, rng)
     if kind == "merge_vesicles":
         return _merge_objects(mask, int(level), rng)
+    if kind == "class_dropped":
+        return _drop_region(mask, level, rng)
+    if kind == "boundary_jitter":
+        return _jitter_3d(mask, level, rng)
+    if kind == "filled_ring":
+        return _fill_rings(mask, level, rng)
     raise ValueError(f"unknown 3D damage {kind!r}")
 
 
@@ -164,6 +259,13 @@ def damage_fibsem(label: np.ndarray, kind: str, level: float, rng: np.random.Gen
         return D.remove(label, _CRACK, _LAM, level, rng)
     if kind == "crack_as_vacuum":
         return D.remove(label, _CRACK, _VAC, level, rng)
+    dropped = {"class_dropped_gis": (_GIS, _LAM), "class_dropped_vacuum": (_VAC, _BG)}
+    if kind in dropped:
+        cls, into = dropped[kind]
+        return np.where(label == cls, np.asarray(into, label.dtype), label)
+    if kind == "boundary_jitter":  # nearest-neighbour warp: every class boundary roughened, areas about the same
+        coords = _displacement(label.shape, level / pixel_nm, rng)
+        return ndi.map_coordinates(label, coords, order=0, mode="nearest").astype(label.dtype)
     raise ValueError(f"unknown FIB-SEM damage {kind!r}")
 
 
