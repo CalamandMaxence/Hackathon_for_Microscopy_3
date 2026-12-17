@@ -58,7 +58,7 @@ import write_ranking_csv  # noqa: E402
 from hack.common import combine, paths  # noqa: E402
 from hack.common.roi import list_rois, load_roi  # noqa: E402
 from hack.features import fibsem as F  # noqa: E402
-from hack.features import placenta_image  # noqa: E402
+from hack.features import placenta_image, review  # noqa: E402
 
 DATASETS = ["cryoet", "placenta", "fibsem"]
 METHODS = {"cryoet": ["geomean", "combiner"], "placenta": ["geomean", "combiner"], "fibsem": ["combiner", "equal_rank"]}
@@ -248,51 +248,38 @@ def stage_maps_3d(dataset: str, scores: pd.DataFrame, out: Path, jobs: int, redo
 
 def stage_review(dataset: str, scores: pd.DataFrame, feats: pd.DataFrame, regions: pd.DataFrame | None,
                  out: Path) -> pd.DataFrame:
-    """Which volume or image first, then which regions in it. See the rule in README.md."""
-    m, alt = METHODS[dataset]
-    s = scores[scores["method"] == m].sort_values(["volume", "rank"])
-    best = s.groupby("volume")["score"].first()
-    second = s[s["rank"] == 2].set_index("volume")["score"].reindex(best.index)
-    pick = s[s["rank"] == 1].set_index("volume")["pred_id"]
-    alt_pick = scores[(scores["method"] == alt) & (scores["rank"] == 1)].set_index("volume")["pred_id"]
-    r = pd.DataFrame({"picked": pick, f"pick_by_{alt}": alt_pick.reindex(pick.index), "best_score": best,
-                      "gap_to_second": best - second})
-    r["low_best"] = best.rank(pct=True, ascending=False)  # 1 = the lowest best score of the dataset
-    r["near_tie"] = r["gap_to_second"].rank(pct=True, ascending=False)  # 1 = the smallest gap
-    r["methods_disagree"] = r["picked"] != r[f"pick_by_{alt}"]
-    r["priority"] = (r["low_best"] + r["near_tie"] + r["methods_disagree"].astype(float)) / 3
-    reasons = []
-    for _, row in r.iterrows():
-        why = (["even the best prediction scores low"] * (row["low_best"] >= 2 / 3)
-               + ["best two nearly tied"] * (row["near_tie"] >= 2 / 3)
-               + [f"{alt} picks another prediction"] * bool(row["methods_disagree"]))
-        reasons.append("; ".join(why) or "no signal in the top third")
-    r["reason"] = reasons
+    """Which volume or image first, then which regions of its picked prediction (T037, `hack.features.review`).
+
+    Writes `4_review/volumes_<dataset>.csv` (one row per volume: tier, action, reason and the signals) and
+    `4_review/review_<dataset>.csv` (the expert list: one row per volume and region, in the order to look at them)."""
+    main, other = review.REVIEW_METHODS[dataset]
+    r = review.volume_order(scores, main, other)
     if dataset == "placenta":
         warn = feats.set_index(["volume", "pred_id"])["warn_texture"]
-        r["texture_warning_on_pick"] = [bool(warn.get((v, p), False)) for v, p in zip(r.index, r["picked"])]
-    r = r.sort_values("priority", ascending=False).rename_axis("volume").reset_index()
-    r.insert(0, "review_rank", np.arange(1, len(r) + 1))
-    (out / "4_review").mkdir(parents=True, exist_ok=True)
+        r["texture_warning_on_pick"] = [bool(warn.get((v, p), False)) for v, p in zip(r["volume"], r["picked"])]
+    base = out / "4_review"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / f"regions_{dataset}.csv").unlink(missing_ok=True)  # T025 layout, now inside review_<dataset>.csv
 
+    groups = review.CHECK_ORDER.get(dataset, [])
     if regions is not None and len(regions):
         if dataset == "fibsem":
-            g = regions.merge(r[["volume", "picked", "review_rank"]],
-                              left_on=["image_id", "slot"], right_on=["volume", "picked"])
-            # appearance often reacts to the image rather than the label (T011), so it comes after the other checks
-            g = g.assign(appearance_last=g["check"] == "appearance").sort_values(
-                ["review_rank", "appearance_last", "area_nm2"], ascending=[True, True, False])
-            g = g.drop(columns=["volume", "picked", "appearance_last", "region_rank"])
-        else:
-            g = regions.merge(r[["volume", "review_rank"]], on="volume").sort_values(
-                ["review_rank", "voxels"], ascending=[True, False]).drop(columns="region_rank")
-        g.insert(0, "region_rank", g.groupby("review_rank").cumcount() + 1)
-        g.insert(0, "review_rank", g.pop("review_rank"))
-        r["n_regions"] = r["review_rank"].map(g.groupby("review_rank").size()).fillna(0).astype(int)
-        g.to_csv(out / "4_review" / f"regions_{dataset}.csv", index=False, float_format="%.6g")
+            g = regions.rename(columns={"image_id": "volume", "slot": "prediction"})
+        else:  # the T025 maps flag small fragments and holes only
+            g = regions.rename(columns={"pred_id": "prediction"})
+            if "check" not in g:
+                g = g.assign(check="fragment")
+        g = g.drop(columns="region_rank", errors="ignore")
+    else:
+        g = None
+    size = "area_nm2" if dataset == "fibsem" else "voxels"
+    lst = review.review_list(r, g, groups, size)
+    r["n_regions"] = r["volume"].map(lst.dropna(subset=["region_rank"]).groupby("volume").size()).fillna(0).astype(int)
     if dataset == "fibsem":
-        r = r.rename(columns={"volume": "image_id"})
-    r.to_csv(out / "4_review" / f"review_{dataset}.csv", index=False, float_format="%.4g")
+        r, lst = r.rename(columns={"volume": "image_id"}), lst.rename(columns={"volume": "image_id"})
+    r.to_csv(base / f"volumes_{dataset}.csv", index=False, float_format="%.4g")
+    lst.to_csv(base / f"review_{dataset}.csv", index=False, float_format="%.6g")
+    print(f"{dataset}: review tiers {r['tier'].value_counts().sort_index().to_dict()}, {len(lst)} rows")
     return r
 
 
@@ -317,7 +304,7 @@ What each method does, what it is good at and where it fails: `POC.md`.
 | 1. Automated quality assessment without GT | `1_assessment/<dataset>_scores.csv`: one score per prediction and method, higher is better, with its rank in its volume (1 = best) |
 | 2. Ranking of all predictions per tomogram or ROI | `2_ranking/<method>/<dataset>_ranking.csv` (one file, ROIs one after the other, best first) and `2_ranking/<method>/<dataset>/<ROI>_ranking.csv` (one file per ROI), single column `file`. FIB-SEM: `2_ranking/<method>/fibsem_ranking.csv` (the four slots of each image) and `fibsem_picks.csv` |
 | 3. Quality metrics and maps of likely wrong regions | `3_quality/<dataset>_metrics.csv`: every feature of every prediction (higher is better; `ctx_` columns describe the image, they are not quality). Maps in `3_quality/maps/<dataset>/<volume>_pred_<id>.tif` (float32, same shape as the prediction, 0 = confident), with region lists `3_quality/<dataset>_regions.csv` |
-| 4. Strategy for prioritising expert review | `4_review/review_<dataset>.csv` (which volume or image first, and why) and `4_review/regions_<dataset>.csv` (where to look in it). Rule below |
+| 4. Strategy for prioritising expert review | `4_review/review_<dataset>.csv`: the expert list, one row per volume or image and flagged region of its picked prediction, in the order to look at them (tier, action, reason, region, its size and place). `4_review/volumes_<dataset>.csv`: one row per volume or image with the signals behind its tier. Rule below |
 
 ## Methods (both are always written; the default is used for the review list and the 3D maps)
 | dataset | predictions | default | other |
@@ -325,20 +312,26 @@ What each method does, what it is good at and where it fails: `POC.md`.
 {methods}
 
 ## Review rule
-For each volume or image, three signals, each read from scores computed one prediction at a time (no two masks are
-ever compared):
-1. **Even the best prediction scores low**: percentile of its best score within the dataset, lowest first.
-2. **The best two nearly tie**: percentile of the gap between the first and second score, smallest first. The
-   score cannot choose there.
-3. **The two methods pick different predictions.**
+Every score below is computed on one image and one prediction alone; no two masks are ever compared.
 
-Priority = mean of the three (each 0 to 1); `reason` names those in the top third. Inside a volume, look first at the
-largest flagged regions of the picked prediction. FIB-SEM: the regions of checks 1-4 and 6 come first and those of the
-appearance check (5) after, because appearance often reacts to the image rather than to the label.
+Which volume or image first, in three tiers:
+1. **Check the label**: even the best prediction scores in the lowest fifth of the dataset, so the label itself
+   probably needs fixing. Lowest best score first.
+2. **Choose between two predictions**: the score cannot choose. Either the best two scores are nearly tied (the gap
+   is in the smallest third of the dataset), or the two scoring methods pick different predictions. Volumes with
+   both signals first, then the smallest gap. The two scores compared are scores of the same labels, not the labels
+   with each other.
+3. **Spot check**: the rest, lowest best score first.
+
+`action` says what to do and `reason` gives the numbers. Inside each volume or image, look at the flagged regions of
+the picked prediction, by group and then largest first. FIB-SEM groups: first the regions found from the label alone
+(layer order, cracks outside the lamella, stray pieces, forbidden neighbours), then those where the label disagrees
+with the nearby image (edge offset, dark slits with no crack label), and last those where a class looks unlike
+itself (appearance), which often comes from the image rather than the label. Scores used: {review_methods}.
 
 ## Maps
-- FIB-SEM: all labels. Each pixel counts the T011 checks that flag it (layer order, cracks outside the lamella,
-  stray pieces, forbidden neighbours, class appearance, edge offset).
+- FIB-SEM: all labels. Each pixel counts the checks that flag it (T011: layer order, cracks outside the lamella,
+  stray pieces, forbidden neighbours, class appearance, edge offset; T029: dark slits with no crack label).
 - Cryo-ET and placenta: the prediction ranked first in each ROI by the default method (maps of every prediction:
   `scripts/errormaps_3d.py`). Each voxel counts the T035 checks that flag it; each region in the list names its check.
   Cryo-ET: label off the dark vesicle wall (`precision`), dark wall left unlabelled along a fitted circle
@@ -361,7 +354,9 @@ def write_readme(out: Path, manifest: dict) -> None:
     (out / "README.md").write_text(README.format(
         when=manifest["finished"], commit=g["commit"], branch=g["branch"],
         dirty=" (with uncommitted changes)" if g["uncommitted_changes"] else "", data=paths.DATA_DIR,
-        methods="\n".join(rows), small="Small means under 500 voxels (cryo-ET) or 1000 (placenta).", out=out), encoding="utf-8")
+        methods="\n".join(rows), review_methods=", ".join(
+            f"{names[d]} `{m}` (compared with `{o}`)" for d, (m, o) in review.REVIEW_METHODS.items()),
+        small="Small means under 500 voxels (cryo-ET) or 1000 (placenta).", out=out), encoding="utf-8")
 
 
 # ---------- main ----------
@@ -399,15 +394,16 @@ def main() -> None:
         else:
             regions = None
         times["maps"] = time.time() - t1
-        review = stage_review(dataset, scores, feats, regions, out)
+        rev = stage_review(dataset, scores, feats, regions, out)
         times["total"] = time.time() - t0
         manifest["datasets"][dataset] = {
             "n_volumes": len(units), "n_predictions": len(feats), "limited": args.limit is not None,
             "methods": METHODS[dataset], "default": DEFAULT[dataset], "model_files_sha1": hashes,
-            "picks_differ_between_methods": int(review["methods_disagree"].sum()),
+            "picks_differ_between_methods": int(rev["methods_disagree"].sum()),
+            "review_tiers": {int(k): int(v) for k, v in rev["tier"].value_counts().sort_index().items()},
             "seconds": {k: round(v) for k, v in times.items()}}
         print(f"{dataset}: done in {times['total']:.0f} s; the two methods pick differently in "
-              f"{int(review['methods_disagree'].sum())} of {len(review)}")
+              f"{int(rev['methods_disagree'].sum())} of {len(rev)}")
 
     manifest |= {"finished": time.strftime("%Y-%m-%d %H:%M"), "git": _git(), "data_dir": str(paths.DATA_DIR)}
     mfile.write_text(json.dumps(manifest, indent=1))
