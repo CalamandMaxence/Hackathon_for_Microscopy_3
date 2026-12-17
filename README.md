@@ -17,7 +17,7 @@ the measurements into one score. It learned to tell our predictions apart from c
 checks, done voxel by voxel, give maps of likely errors. The scores and maps then give an order of review for an
 expert. Everything runs from one command.
 
-## Results, honestly
+## Results
 We wrote down and fixed the method choices using only damaged copies. Then we read the FIB-SEM key and the
 ground-truth (GT) volumes **once**, and changed nothing after.
 
