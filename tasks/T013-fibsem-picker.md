@@ -2,7 +2,7 @@
 id: T013
 title: Combiner trained on copies, without the GT (FIB-SEM first, then 3D)
 owner: max
-status: doing
+status: done
 branch: max/T013-combiner
 depends: [T011, T015]
 ---
@@ -52,3 +52,11 @@ up to date).
   Spectral weights disagree with the trained importances (rho -0.21).
 - Next: T015's `fibsem_copies.parquet` (look-alike groups, image nuisances, misregistration, wrong image), then
   `fit` into `$RESULTS_DIR/max/combiner/fibsem/`, freeze, `score`. Key once, after max says so.
+
+## Closed (2026-12-17, max)
+Done: combiner, checks, frozen depth-2 models for the three datasets on the T015 copies, scores and FIB-SEM picks
+(release results-2026-12-17; results in notes/max_T013_review.md and notes/walkthrough.html). The key has not been run.
+What is left moves on:
+- backup submission with the depth-2 model and sam's equal weights: T025;
+- missing features: T027 (merged and removed vesicles), T029 (missing cracks); copies v2 and exam damages: T031;
+- depth 3, comparison of all variants, selection rule written before the key, then the key once: T033.

@@ -31,12 +31,20 @@ after it. Weights for combining features never come from the GT.
 | T008 | Vesicle shell model: fit per object, membrane along the shell [C4] | sam | M | T007 | dropped after the first version, reasons in its task file; `completeness`, `thickness`, `vesicle_recall` are merged and stay in T010 |
 | T010 | Combine the kept 3D features into one score [C10, 3D part] | sam | M | T004, T006, T008 (T009 optional) | doing: equal-weight geometric mean merged for cryo-ET and placenta, see below |
 | T009 | Structure features: components, fragments, holes, foreground fraction [C7] | max | S | T007 | done: flags, not a ranking |
-| T011 | FIB-SEM loader and rules: layer order, class appearance [C8] | max | M | T007 | doing |
-| T013 | FIB-SEM picker with group-wise and model-held-out validation [C9] | max | M | T009, T011 | todo |
-| T015 | Stress test: realistic damage of the ground truth [C3] | max | M | T007, T009 | todo |
+| T011 | FIB-SEM loader and rules: layer order, class appearance [C8] | max | M | T007 | done |
+| T013 | Combiner trained on copies, FIB-SEM first, then 3D [C9] | max | M | T011, T015 | done: depth 2, frozen; rest in T025, T033 |
+| T015 | Training copies of our predictions (damage, image changes, misregistration, wrong image) [C3] | max | M | T007, T011 | done |
 | T017 | Missed vesicles: search the image with the shell model, for the write-up [C5] | max | L | T008 | dropped: outside the main scope; the ring search in `notebooks/sam/07` stays in use as `vesicle_recall` |
-| T019 | Exploratory: learn what a vesicle looks like from its tomogram [C11] | max | M | T010 | todo, only once a submission exists |
-| T021 | Freeze: figures, video, Drive document, README (both) | max | M | T010, T013 | todo |
+| T019 | Exploratory: learn what a vesicle looks like from its tomogram [C11] | max | M | T025 | doing |
+| T021 | Freeze: figures, video, Drive document, README (both) | max | M | T010, T025, T033 | todo |
+| T023 | FIB-SEM time axis: order repeat images of a lamella, context for cracks | max | M | T011 | doing: organiser question first |
+| T025 | Backup submission from today's results, framed as a proof of concept | max | S | T010, T013 | doing |
+| T027 | Cryo-ET object features: merged and removed vesicles | max | M | T008, T015 | doing |
+| T029 | FIB-SEM missing cracks: thin dark lines with no crack label | max | M | T011 | doing |
+| T031 | Copies v2: new features, placenta `frag_share` as context, no blur tell, exam damages (stress test) | max | M | T027, T029 | doing (placenta first) |
+| T033 | Combiner depth 3, comparison of all variants, rule written before the key, then the key once | max | M | T013, T031 | doing (v1 first) |
+| T035 | 3D error maps (cryo-ET, placenta) | max | M | T009, T027 | doing |
+| T037 | Review strategy: which image first, then which region | max | M | T011, T013, T035 | doing (FIB-SEM first) |
 
 Size: S = up to 2 h, M = half a day, L = more.
 
@@ -63,11 +71,10 @@ flowchart LR
     T007 --> T009[T009 structure flags]
     T007 --> T011[T011 FIB-SEM loader, rules]
 
-    T009 --> T013[T013 FIB-SEM picker]
+    T009 --> T013[T013 combiner]
     T011 --> T013
-    T009 --> T015[T015 stress test]
     T008 --> T017[T017 missed vesicles]
-    T010 --> T019[T019 exploratory]
+    T019[T019 exploratory]
 
     T004 --> T010[T010 combine 3D]
     T006 --> T010
@@ -75,17 +82,38 @@ flowchart LR
     T009 -.->|flags, not in the score yet| T010
     T008 -.->|fitted circles| T006
 
+    T011 --> T015[T015 training copies]
+    T015 --> T013
+    T011 --> T023[T023 FIB-SEM time axis]
+
+    T010 --> T025[T025 backup submission]
+    T013 --> T025
+    T025 --> T019
+    T008 --> T027[T027 cryo-ET objects]
+    T011 --> T029[T029 missing cracks]
+    T027 --> T031[T031 copies v2, exam damages]
+    T029 --> T031
+    T015 --> T031
+    T013 --> T033[T033 depth 3, key once]
+    T031 --> T033
+    T009 --> T035[T035 3D error maps]
+    T027 --> T035
+    T011 --> T037[T037 review strategy]
+    T013 --> T037
+    T035 --> T037
+
     T010 --> T021[T021 freeze: figures, video, doc]
-    T013 --> T021
+    T025 --> T021
+    T033 --> T021
 
     classDef done fill:#d9d9d9,stroke:#555,color:#111
     classDef review fill:#ffffff,stroke:#111,stroke-width:3px,color:#111
     classDef dropped fill:#ffffff,stroke:#999,stroke-dasharray:5 5,color:#777
     classDef max fill:#111111,stroke:#111,color:#fff
     classDef sam fill:#ff4a1c,stroke:#ff4a1c,color:#fff
-    class T001,T003,T005,T007,T004,T006,T009 done
-    class T011 review
-    class T013,T015,T019,T021 max
+    class T001,T003,T005,T007,T004,T006,T009,T011,T013,T015 done
+    class T019,T023,T025,T027,T029,T031,T033,T035,T037 review
+    class T021 max
     class T010 sam
     class T008,T017 dropped
 ```

@@ -2,9 +2,9 @@
 id: T019
 title: "Exploratory: learn what a vesicle looks like from its own tomogram"
 owner: max
-status: todo
+status: doing
 branch: max/T019-exploratory
-depends: [T002]
+depends: [T025]
 ---
 
 ## Goal
@@ -16,4 +16,5 @@ flag the objects unlike the others. Review flags split into "wrong" and "hard to
 - Evaluated like any other feature with `evaluate.py`.
 
 ## Notes
-- Only once a valid submission exists (T002).
+- Only once a valid submission exists: T025 (backup submission) replaces the dropped T002.
+- Same rules: one tomogram's own objects only, never the other predictions; no GT in any choice.

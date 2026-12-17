@@ -2,7 +2,7 @@
 id: T023
 title: "FIB-SEM time axis: order the repeat images of a lamella, milling context for cracks"
 owner: max
-status: todo
+status: doing
 branch: max/T023-fibsem-time-axis
 depends: [T011]
 ---
@@ -14,6 +14,7 @@ grows), and see whether that context helps to judge cracks: a crack visible in a
 as a faint line in the earlier ones. Proposed, exploratory; not started.
 
 ## Done when
+- First step: the question to the organisers (below) is sent, and the answer saved in docs/ORGANISER_ANSWERS.md.
 - A time order within each look-alike group, from the images only, with a check by eye on a few groups.
 - A note on whether the image sequence adds evidence for cracks beyond what one image gives (T011 checks 5-6).
 
