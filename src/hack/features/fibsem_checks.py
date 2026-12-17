@@ -1,5 +1,5 @@
 """Checks of one FIB-SEM label: against the layout every lamella image follows (checks 1-4), and against the image
-(checks 5-6). T011.
+(checks 5-7). T011, check 7 T029.
 
 The layout (notebook 06): a vertical window of vacuum, bridged by the lamella, with the GIS as a thin strip on the
 lamella's front edge, and background (bulk material) on both sides. Each check looks at one label, never at the
@@ -8,8 +8,9 @@ other labels of the image, and returns a `CheckResult`:
 - `map`: float32, same shape as the label, 0 where the label looks fine, above 0 on suspect pixels.
 
 `regions(map, pixel_nm)` turns a map into the review list: connected suspect pixels, largest first.
-Checks 1-4 read the label only; `image` is accepted so that every check has the same signature. Checks 5-6 compare
-the label with the image: class appearance (`appearance`) and boundaries on edges (`edges`).
+Checks 1-4 read the label only; `image` is accepted so that every check has the same signature. Checks 5-7 compare
+the label with the image: class appearance (`appearance`), boundaries on edges (`edges`) and cracks seen in the image
+but not labelled (`unlabelled_cracks`).
 """
 
 from __future__ import annotations
@@ -384,6 +385,97 @@ def edges(label: np.ndarray, image: np.ndarray, pixel_nm: float, grad: np.ndarra
     return CheckResult(values, out)
 
 
+# --- check 7 -------------------------------------------------------------------------------------------------------
+
+# Cracks the label misses (T029). A crack is a narrow slit through the lamella, nearly as dark as the vacuum, that runs
+# away from the GIS edge (along the columns once the label is turned so that its GIS lies below its lamella; notebook
+# 10). The lamella also has dark features that are not cracks by the labels' convention: broad brightness changes,
+# shallow curtaining stripes, dark bands and steps running along its edges (parallel to the GIS). A grey closing with a
+# line *across* the crack direction fills a slit narrower than the line from both sides, but not a band that runs along
+# the line, nor a region wider than it. Values tuned on the labelled cracks of all 676 labels (recall) and on the
+# lamellae of the 119 images that no label gives a crack (false alarms), never on damaged copies or on the key.
+CRACK_SMOOTH_NM = 30.0  # smoothing of the image before the closing (cracks are 52 nm wide at the least)
+CRACK_LINE_NM = 400.0  # length of the closing line across the crack direction: slits narrower than this are found
+CRACK_DEPTH = 0.4  # dip below the closing as a share of (closing - vacuum level): 0 no dip, 1 as dark as vacuum
+CRACK_K = 3.5  # dip over the noise of the smoothed image
+CRACK_VAC_Q = 5.0  # vacuum level: this percentile of the image smoothed at 100 nm (the windows are the darkest regions)
+CRACK_RIM_NM = 60.0  # pixels this close to the edge of the lamella object are left out (partial-volume edge)
+CRACK_MIN_NM2 = 5000.0  # smaller detected pieces are dropped (7 px at 26 nm)
+CRACK_TOL_NM = 60.0  # detected pixels this close to a labelled crack are its outline, not a missed crack (as EDGE_OFF_NM)
+
+
+def crack_candidates(image: np.ndarray, pixel_nm: float) -> np.ndarray:
+    """Pixels of the image that look like a crack, from the image alone: bool (2, H, W), one map per closing axis.
+
+    Map `a` uses a closing line along image axis `a`, so it finds slits that run across that axis: map 1 (line along
+    the rows) for labels whose own view is "as is" or "flipped", map 0 for the transposed ones (`crack_axis`). A pixel is
+    a candidate when it dips below the closing by more than CRACK_DEPTH of the way to the vacuum level and by more than
+    CRACK_K times the noise. Compute once per image and pass it to `unlabelled_cracks`.
+    """
+    img = np.asarray(image, dtype=np.float32)
+    sb = max(CRACK_SMOOTH_NM / pixel_nm, 0.5)
+    s = ndi.gaussian_filter(img, sb)
+    # Noise of the smoothed image itself, from differences of pixels further apart than its correlation length (robust
+    # spread). Not from the raw pixel-to-pixel noise: an image that is already a little blurred has almost none of
+    # that, which put the threshold far too low (first run of the damage test, T029).
+    lag = max(int(np.ceil(3 * sb)), 2)
+    dd = np.concatenate([(s[:, lag:] - s[:, :-lag]).ravel(), (s[lag:] - s[:-lag]).ravel()])
+    noise_s = 1.4826 * float(np.median(np.abs(dd - np.median(dd)))) / np.sqrt(2)
+    vac = float(np.percentile(ndi.gaussian_filter(img[::2, ::2], max(50.0 / pixel_nm, 0.5)), CRACK_VAC_Q))
+    n = max(int(round(CRACK_LINE_NM / pixel_nm)) | 1, 3)
+    out = np.zeros((2,) + img.shape, bool)
+    for axis, size in ((0, (n, 1)), (1, (1, n))):
+        closed = ndi.grey_closing(s, size=size)
+        dip = closed - s
+        out[axis] = (dip > CRACK_DEPTH * np.maximum(closed - vac, 1e-3)) & (dip > CRACK_K * max(noise_s, 1e-6))
+    return out
+
+
+def crack_axis(label: np.ndarray) -> int:
+    """Which map of `crack_candidates` fits this label: the closing runs along the rows of the label's own view."""
+    return 0 if "transposed" in orientation(label) else 1
+
+
+def detected_cracks(label: np.ndarray, candidates: np.ndarray, pixel_nm: float) -> tuple[np.ndarray, np.ndarray]:
+    """Crack candidates inside this label's lamella zone, in pieces of at least CRACK_MIN_NM2, and the zone (the main
+    object with its holes filled; the rim of CRACK_RIM_NM is left out of the detections only)."""
+    full = ndi.binary_fill_holes(_main_object(label))
+    inner = ndi.distance_transform_edt(full) * pixel_nm > CRACK_RIM_NM
+    det = _keep_pieces(candidates[crack_axis(label)] & inner, max(int(round(CRACK_MIN_NM2 / pixel_nm**2)), 3))
+    return det, full
+
+
+def unlabelled_cracks(label: np.ndarray, image: np.ndarray, pixel_nm: float,
+                      candidates: np.ndarray | None = None) -> CheckResult:
+    """Does the label call crack what looks like a crack inside its lamella?
+
+    Zone: the main lamella-GIS-crack object with its holes filled (a crack relabelled as vacuum inside the lamella is a
+    hole), minus a rim of CRACK_RIM_NM. Detected: crack candidates (`crack_candidates`, the map for this label's
+    orientation) in the zone, in pieces of at least CRACK_MIN_NM2. Missed: the pixels of a detected piece that no crack of
+    the label touches (within 1 px), and the pixels of a touched piece further than CRACK_TOL_NM from the label's crack
+    (a crack drawn in part, as slot D of img_0012). A crack drawn a little thinner than its dark slit is not an error
+    here; the edge checks judge its outline. Values:
+    - `unlabelled_crack_share`: missed pixels the label calls lamella or vacuum, over the zone area;
+    - `labelled_crack_support`: share of the label's crack pixels in the zone within 1 px of a detection (NaN when the
+      label has fewer than EDGE_MIN_PX crack pixels there): how much of what it calls crack looks like one.
+    Map: 1 on the missed lamella and vacuum pixels.
+    """
+    if candidates is None:
+        candidates = crack_candidates(image, pixel_nm)
+    det, full = detected_cracks(label, candidates, pixel_nm)
+    crack = (label == CRACK) & full
+    pieces, _ = _pieces(det)
+    touched = np.unique(pieces[ndi.binary_dilation(crack, structure=EIGHT) & det])
+    far = ndi.distance_transform_edt(~crack) * pixel_nm > CRACK_TOL_NM if crack.any() else np.ones(label.shape, bool)
+    missed = det & (~np.isin(pieces, touched) | far) & np.isin(label, [LAMELLA, VACUUM])
+    n_crack = int(crack.sum())
+    support = (float((crack & ndi.binary_dilation(det, structure=EIGHT)).sum()) / n_crack
+               if n_crack >= EDGE_MIN_PX else np.nan)
+    values = {"unlabelled_crack_share": float(missed.sum()) / max(int(full.sum()), 1),
+              "labelled_crack_support": support}
+    return CheckResult(values, missed.astype(np.float32))
+
+
 # --- all checks and the review list ----------------------------------------------------------------------------------
 
 LABEL_CHECKS = {
@@ -404,12 +496,14 @@ def run_label_checks(label: np.ndarray, image: np.ndarray | None, pixel_nm: floa
     return values, maps
 
 
-def run_image_checks(label: np.ndarray, image: np.ndarray, pixel_nm: float,
-                     grad: np.ndarray | None = None) -> tuple[dict[str, float], dict]:
-    """Checks 5-6 on one label; pass `grad` (from `gradient`) to compute it once for the four labels of an image."""
+def run_image_checks(label: np.ndarray, image: np.ndarray, pixel_nm: float, grad: np.ndarray | None = None,
+                     cracks: np.ndarray | None = None) -> tuple[dict[str, float], dict]:
+    """Checks 5-7 on one label; pass `grad` (from `gradient`) and `cracks` (from `crack_candidates`) to compute them
+    once for the four labels of an image."""
     a = appearance(label, image, pixel_nm)
     e = edges(label, image, pixel_nm, grad)
-    return a.values | e.values, {"appearance": a.map, "edges": e.map}
+    c = unlabelled_cracks(label, image, pixel_nm, cracks)
+    return a.values | e.values | c.values, {"appearance": a.map, "edges": e.map, "cracks": c.map}
 
 
 def regions(error_map: np.ndarray, pixel_nm: float, min_nm2: float = 0.0) -> pd.DataFrame:
