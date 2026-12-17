@@ -2,7 +2,7 @@
 id: T019
 title: "Exploratory: learn what a vesicle looks like from its own tomogram"
 owner: max
-status: doing
+status: done
 branch: max/T019-exploratory
 depends: [T008]
 ---
