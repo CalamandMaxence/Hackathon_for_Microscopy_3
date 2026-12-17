@@ -216,6 +216,37 @@ References: chance 25%; consensus 28-36%; sam's random forest 82% (trained on th
 - Where d2_v1 and equal_rank_v1 differ (43 images), equal ranks are right in 21 and d2_v1 in 12.
 - For the presentation: a proof of concept that does not solve the FIB-SEM pick, reported as it came out.
 
+## 3D GT check (run once, 2026-12-17, after the cryo-ET choice d2_v2 was committed in 2e13eac; nothing changed after it)
+`scripts/evaluate.py --scores combiner/gt_check/t033_scores_3d.parquet` (every variant, plus `geomean` from the
+backup as the previous default; all 376 cryo-ET and 200 placenta predictions). GT volumes: cryo-ET 008, 020, 024, 030,
+042; placenta WL011, WL019. Per-volume table: `combiner/gt_check/eval_t033_scores_3d.csv`, log `evaluate_run.log`.
+
+| dataset | yardstick | method | mean rho | min rho | top-1 |
+|---|---|---|---|---|---|
+| cryo-ET | Dice | **d2_v2 (chosen)** | 0.41 | 0.19 | 2/5 |
+| cryo-ET | Dice | d2_v1 (backup combiner) | 0.32 | 0.05 | 0/5 |
+| cryo-ET | Dice | d3_v2 | 0.48 | 0.19 | 2/5 |
+| cryo-ET | Dice | equal_rank_v2 | 0.47 | 0.26 | 0/5 |
+| cryo-ET | Dice | geomean (T010, not a candidate) | 0.67 | 0.48 | 1/5 |
+| cryo-ET | object F1 | **d2_v2 (chosen)** | 0.43 | -0.14 | 0/5 |
+| cryo-ET | object F1 | d2_v1 | 0.41 | 0.14 | 1/5 |
+| cryo-ET | object F1 | d3_v1 / d3_v2 | 0.54 / 0.53 | 0.31 / 0.36 | 0/5 |
+| cryo-ET | object F1 | geomean | 0.44 | -0.07 | 1/5 |
+| placenta | Dice | **equal_rank_v2 (chosen)** | -0.12 | -0.12 | 0/2 |
+| placenta | Dice | d2_v1 / geomean | -0.05 / -0.05 | -0.56 / -0.59 | 0/2 / 1/2 |
+| placenta | background Dice | **equal_rank_v2 (chosen)** | 0.32 | 0.26 | 0/2 |
+| placenta | background Dice | d2_v1 / geomean | 0.40 / 0.38 | 0.04 / 0.01 | 0/2 / 1/2 |
+
+- Cryo-ET: the v2 copies help against the backup combiner (Dice rho 0.32 to 0.41, top-1 0/5 to 2/5), as the exam
+  damages said. But the T010 geometric mean, which no copies-trained method was compared against in the rule, ranks
+  best by Dice (0.67, lowest volume 0.48). By object F1 the depth-3 models rank best (0.53-0.54), the opposite of the
+  exam damages, where depth 3 gave nothing. Five volumes of 8-10 predictions: differences of 0.1 in mean rho are
+  within what one volume can swing.
+- Placenta: with two GT volumes nothing is separated. No method ranks tissue Dice right (all means <= 0); by
+  background Dice the chosen equal_rank_v2 is the steadiest (0.26 and 0.38) but not the best on average.
+- Nothing is changed after this run: the choices stay cryo-ET d2_v2, placenta equal_rank_v2, FIB-SEM d2_v1. What the
+  GT run shows is reported as it came out, including that the earlier geomean default does better on cryo-ET Dice.
+
 ## Deliverables
 Redone on main 5512d91 (T031, T035, T037 merged), which rewrote `scripts/deliverables.py`:
 - Methods: cryo-ET `combiner_v2` (default = d2_v2), `geomean`, `combiner`; placenta `equal_rank_v2` (default),
