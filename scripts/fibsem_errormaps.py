@@ -1,4 +1,4 @@
-"""Error map and review list of every FIB-SEM label, from checks 1-6 (T011).
+"""Error map and review list of every FIB-SEM label, from checks 1-7 (T011, check 7 T029).
 
 For each label, every check gives a map that is 0 where the label looks fine (`fibsem_checks`). This script writes:
 - the error map (CONTRACTS.md): `$RESULTS_DIR/<user>/errormaps/<image_id>_pred_<slot>.tif`, float32, same shape as the
@@ -35,10 +35,11 @@ def run(image_id: str, min_nm2: float, out_dir: Path | None = None) -> list[pd.D
     and return their suspect regions."""
     im = F.load_fibsem(image_id)
     grad = C.gradient(im.image, im.pixel_nm)
+    cracks = C.crack_candidates(im.image, im.pixel_nm)
     parts = []
     for slot, label in im.labels.items():
         _, maps = C.run_label_checks(label, im.image, im.pixel_nm)
-        _, image_maps = C.run_image_checks(label, im.image, im.pixel_nm, grad)
+        _, image_maps = C.run_image_checks(label, im.image, im.pixel_nm, grad, cracks)
         maps |= image_maps
         total = np.zeros(label.shape, np.float32)
         for name, m in maps.items():

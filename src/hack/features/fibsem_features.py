@@ -1,6 +1,6 @@
 """One feature row per FIB-SEM label, in the layout the combiner reads (T011 for T013 and T015).
 
-`features(image, label, pixel_nm)` runs checks 1-6 (`fibsem_checks`) and the per-class structure features (T009)
+`features(image, label, pixel_nm)` runs checks 1-7 (`fibsem_checks`) and the per-class structure features (T009)
 on one label and returns a flat dict of two kinds of columns:
 - quality features: higher is better, NaN where the feature does not apply to this label (for example the
   lamella-crack edge of a label without cracks). Amounts of error are turned into negative shares: an area as a
@@ -39,6 +39,8 @@ CHECK_KINDS = {
     "misfit_nm2": "area", "misfit_regions": "count", "misfit_largest_nm2": "area",
     "turned": "ctx",  # the label's own layout is upside down or on its side
     "dark_lamella_nm2": "area",
+    "unlabelled_crack_share": "share",  # already a share of the lamella zone (T029)
+    "labelled_crack_support": "higher",
 }
 # Name patterns for the families of values with one entry per class pair.
 PATTERN_KINDS = [
@@ -128,10 +130,11 @@ def image_context(image: np.ndarray, pixel_nm: float, grad: np.ndarray | None = 
 
 
 def features(image: np.ndarray, label: np.ndarray, pixel_nm: float, grad: np.ndarray | None = None,
-             context: dict[str, float] | None = None) -> dict[str, float]:
+             context: dict[str, float] | None = None, cracks: np.ndarray | None = None) -> dict[str, float]:
     """Quality features and context of one label on its image (normalised, as `fibsem.load_fibsem` returns it).
 
-    Pass `grad` (`fibsem_checks.gradient`) and `context` (`image_context`) to compute them once per image.
+    Pass `grad` (`fibsem_checks.gradient`), `context` (`image_context`) and `cracks` (`fibsem_checks.crack_candidates`)
+    to compute them once per image.
     """
     h, w = label.shape
     area_nm2 = h * w * pixel_nm**2
@@ -139,7 +142,7 @@ def features(image: np.ndarray, label: np.ndarray, pixel_nm: float, grad: np.nda
     out = dict(context if context is not None else image_context(image, pixel_nm, grad))
 
     v_label, _ = C.run_label_checks(label, image, pixel_nm)
-    v_image, _ = C.run_image_checks(label, image, pixel_nm, grad)
+    v_image, _ = C.run_image_checks(label, image, pixel_nm, grad, cracks)
     for name, value in (v_label | v_image).items():
         col, val = _as_quality(name, float(value), area_nm2, width_nm)
         out[col] = val

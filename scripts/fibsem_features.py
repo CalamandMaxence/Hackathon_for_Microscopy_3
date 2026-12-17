@@ -28,8 +28,9 @@ def run(image_id: str) -> list[dict]:
     im = F.load_fibsem(image_id)
     grad = C.gradient(im.image, im.pixel_nm)
     ctx = image_context(im.image, im.pixel_nm, grad) | {"ctx_bit_depth": float(im.bit_depth)}
+    cracks = C.crack_candidates(im.image, im.pixel_nm)
     return [{"dataset": "fibsem", "volume": image_id, "pred_id": slot}
-            | features(im.image, label, im.pixel_nm, grad, ctx)
+            | features(im.image, label, im.pixel_nm, grad, ctx, cracks)
             for slot, label in im.labels.items()]
 
 
