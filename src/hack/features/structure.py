@@ -15,6 +15,7 @@ at the top or bottom of the volume is not a hole; a closed shell is one.
     feats = structure_features(mask, small=500)             # dict of floats, names in DIRECTION
     feats = class_structure_features(label, small=50)       # multi-class 2D label (FIB-SEM): one set per class
     emap = fragment_map(mask, small=500)                    # float32 error map, 0 = confident
+    emap = fragment_map(mask, small=500, max_hole=500)      # the same, holes of 500 voxels or more left out
 
 What each feature measures, and its expected direction (`DIRECTION`, +1 = higher is better):
 - `fg_fraction` (+1): foreground share. Rewards bigger masks; on this data that is a trap (HANDOFF_3D.md 6).
@@ -143,11 +144,12 @@ def class_structure_features(label: np.ndarray, small: int, classes: list[int] |
     return out
 
 
-def fragment_map(mask: np.ndarray, small: int) -> np.ndarray:
+def fragment_map(mask: np.ndarray, small: int, max_hole: int | None = None) -> np.ndarray:
     """Error map of the structure: float32, same shape as the mask, 0 = confident.
 
     Fragment voxels get `1 - size / small` (a single voxel is near 1, a fragment just under `small` near 0);
-    hole voxels get 1. Everything else is 0.
+    hole voxels get 1. Everything else is 0. With `max_hole`, only holes smaller than `max_hole` voxels are flagged:
+    a large enclosed space is more often anatomy (a placenta blood space, a vesicle lumen) than an error.
     """
     mask = np.asarray(mask, dtype=bool)
     fg = components(mask)
@@ -155,5 +157,8 @@ def fragment_map(mask: np.ndarray, small: int) -> np.ndarray:
     value[0] = 0.0
     out = value[fg.labels]
     del fg
-    out[holes(mask).labels > 0] = 1.0
+    h = holes(mask)
+    flag = np.ones(len(h.sizes), bool) if max_hole is None else h.sizes < max_hole
+    flag[0] = False
+    out[flag[h.labels]] = 1.0
     return out

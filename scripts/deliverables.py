@@ -44,12 +44,11 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-import tifffile
 from joblib import Parallel, delayed
-from scipy import ndimage as ndi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # the sibling scripts below (proof-of-concept shortcut)
 import combine_scores  # noqa: E402
+import errormaps_3d  # noqa: E402
 import fibsem_errormaps  # noqa: E402
 import fibsem_features as fibsem_feature_script  # noqa: E402
 import global_score  # noqa: E402
@@ -60,13 +59,11 @@ from hack.common import combine, paths  # noqa: E402
 from hack.common.roi import list_rois, load_roi  # noqa: E402
 from hack.features import fibsem as F  # noqa: E402
 from hack.features import placenta_image  # noqa: E402
-from hack.features.structure import components, holes  # noqa: E402
 
 DATASETS = ["cryoet", "placenta", "fibsem"]
 METHODS = {"cryoet": ["geomean", "combiner"], "placenta": ["geomean", "combiner"], "fibsem": ["combiner", "equal_rank"]}
 DEFAULT = {d: m[0] for d, m in METHODS.items()}
 VOXEL = {"cryoet": (1.584, "nm"), "placenta": (0.81, "um")}  # organiser answers, docs/ORGANISER_ANSWERS.md
-SMALL_3D = {"cryoet": 500, "placenta": 1000}  # fragment size in voxels at full resolution, as scripts/fragment_map.py
 MIN_NM2 = 20_000.0  # FIB-SEM: smallest region listed, as scripts/fibsem_errormaps.py
 MODEL_FILES = ["model.joblib", "model.json", "equal_rank.joblib"]
 KEYS = ["dataset", "volume", "pred_id"]
@@ -209,48 +206,15 @@ def stage_maps_fibsem(units: list[str], out: Path, jobs: int, redo: bool) -> pd.
     return df
 
 
-def small_fragment_map(mask: np.ndarray, small: int) -> np.ndarray:
-    """`hack.features.structure.fragment_map`, but only holes smaller than `small` are flagged (1).
-
-    A large enclosed space is more often anatomy (a placenta blood space) than an error, so it is left out; the
-    fragments are scored as in `fragment_map` (`1 - size / small`)."""
-    mask = np.asarray(mask, dtype=bool)
-    fg = components(mask)
-    value = np.where(fg.sizes < small, 1.0 - fg.sizes / small, 0.0).astype(np.float32)
-    value[0] = 0.0
-    out = value[fg.labels]
-    del fg
-    h = holes(mask)
-    flag = h.sizes < small
-    flag[0] = False
-    out[flag[h.labels]] = 1.0
-    return out
-
-
 def _map_3d(dataset: str, volume: str, pid: int, maps: Path) -> pd.DataFrame:
-    """Map of the small fragments and small holes of one prediction, and its regions."""
-    target = maps / f"{volume}_pred_{pid}.tif"
+    """Error map of one prediction (T035: its checks counted per voxel, scripts/errormaps_3d.py) and its regions."""
+    target = maps / errormaps_3d.map_name(volume, pid)
     cache = target.with_suffix(".regions.csv")
     if target.exists() and cache.exists():
-        return pd.read_csv(cache)
-    emap = small_fragment_map(load_roi(dataset, volume).prediction(pid), SMALL_3D[dataset])
-    tifffile.imwrite(target, emap, compression="zlib")
-    lab, n = ndi.label(emap > 0)
-    cols = ["volume", "pred_id", "voxels", "max_value", "z", "y", "x", "z0", "y0", "x0", "z1", "y1", "x1"]
-    if n == 0:
-        df = pd.DataFrame(columns=cols)
-    else:
-        idx = np.arange(1, n + 1)
-        size = np.bincount(lab.ravel(), minlength=n + 1)[1:]
-        centre = np.array(ndi.center_of_mass(np.ones(lab.shape, np.uint8), lab, idx)).reshape(n, 3)
-        boxes = ndi.find_objects(lab)
-        df = pd.DataFrame({"volume": volume, "pred_id": pid, "voxels": size,
-                           "max_value": ndi.maximum(emap, lab, idx),
-                           "z": centre[:, 0], "y": centre[:, 1], "x": centre[:, 2],
-                           "z0": [b[0].start for b in boxes], "y0": [b[1].start for b in boxes],
-                           "x0": [b[2].start for b in boxes], "z1": [b[0].stop for b in boxes],
-                           "y1": [b[1].stop for b in boxes], "x1": [b[2].stop for b in boxes]})[cols]
-        df = df.sort_values("voxels", ascending=False, ignore_index=True)
+        cached = pd.read_csv(cache)
+        if "check" in cached.columns:  # a map from before T035 (small fragments only) is made again
+            return cached
+    df, _ = errormaps_3d.run(dataset, volume, out_dir=maps, pids=[pid])
     df.to_csv(cache, index=False, float_format="%.1f")
     return df
 
@@ -262,14 +226,15 @@ def stage_maps_3d(dataset: str, scores: pd.DataFrame, out: Path, jobs: int, redo
         shutil.rmtree(maps)
     maps.mkdir(parents=True, exist_ok=True)
     top = scores[(scores["method"] == DEFAULT[dataset]) & (scores["rank"] == 1)]
-    keep = {f"{v}_pred_{p}" for v, p in zip(top["volume"], top["pred_id"])}
+    keep = {errormaps_3d.map_name(v, int(p)).split(".")[0] for v, p in zip(top["volume"], top["pred_id"])}
     for f in maps.iterdir():  # maps of a prediction that is no longer first
         if f.name.split(".")[0] not in keep:
             f.unlink()
     t = time.time()
     parts = Parallel(n_jobs=jobs, verbose=2)(
         delayed(_map_3d)(dataset, v, int(p), maps) for v, p in zip(top["volume"], top["pred_id"]))
-    df = pd.concat(parts, ignore_index=True)
+    df = pd.concat(parts, ignore_index=True).sort_values(["volume", "voxels"], ascending=[True, False],
+                                                          ignore_index=True)
     size, unit = VOXEL[dataset]
     df[f"volume_{unit}3"] = df["voxels"] * size**3
     df["region_rank"] = df.groupby("volume").cumcount() + 1
@@ -374,10 +339,13 @@ appearance check (5) after, because appearance often reacts to the image rather 
 ## Maps
 - FIB-SEM: all labels. Each pixel counts the T011 checks that flag it (layer order, cracks outside the lamella,
   stray pieces, forbidden neighbours, class appearance, edge offset).
-- Cryo-ET and placenta: only the prediction ranked first in each ROI by the default method, and only **small
-  fragments and small holes**, below {small}: fragment voxels get `1 - size / small`, hole voxels 1. Larger
-  enclosed spaces are left out, since in placenta they are mostly blood spaces. These maps cannot show a boundary
-  in the wrong place or a missed object. Full 3D maps are in progress (T035).
+- Cryo-ET and placenta: the prediction ranked first in each ROI by the default method (maps of every prediction:
+  `scripts/errormaps_3d.py`). Each voxel counts the T035 checks that flag it; each region in the list names its check.
+  Cryo-ET: label off the dark vesicle wall (`precision`), dark wall left unlabelled along a fitted circle
+  (`completeness`), objects wider than one vesicle (`oversized`), slices where no circle fits (`fit_fail`), small
+  fragments and holes (`fragment`), strong dark rings of the image with no label (`missed_ring`). Placenta: boundary
+  stretches with a weak grey-level edge (`weak_edge`), small fragments and holes (`fragment`). {small} Larger
+  enclosed spaces are left out: in placenta they are mostly blood spaces, in cryo-ET vesicle lumens.
 
 ## Rerun
     uv run python scripts/deliverables.py --out "{out}"
@@ -393,7 +361,7 @@ def write_readme(out: Path, manifest: dict) -> None:
     (out / "README.md").write_text(README.format(
         when=manifest["finished"], commit=g["commit"], branch=g["branch"],
         dirty=" (with uncommitted changes)" if g["uncommitted_changes"] else "", data=paths.DATA_DIR,
-        methods="\n".join(rows), small="small (cryo-ET 500, placenta 1000 voxels)", out=out), encoding="utf-8")
+        methods="\n".join(rows), small="Small means under 500 voxels (cryo-ET) or 1000 (placenta).", out=out), encoding="utf-8")
 
 
 # ---------- main ----------
