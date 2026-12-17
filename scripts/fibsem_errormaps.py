@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -29,7 +30,9 @@ from hack.features import fibsem as F
 from hack.features import fibsem_checks as C
 
 
-def run(image_id: str, min_nm2: float) -> list[pd.DataFrame]:
+def run(image_id: str, min_nm2: float, out_dir: Path | None = None) -> list[pd.DataFrame]:
+    """Write the error maps of the four labels of one image (to `out_dir`, default `$RESULTS_DIR/<user>/errormaps`)
+    and return their suspect regions."""
     im = F.load_fibsem(image_id)
     grad = C.gradient(im.image, im.pixel_nm)
     parts = []
@@ -43,7 +46,8 @@ def run(image_id: str, min_nm2: float) -> list[pd.DataFrame]:
             r = C.regions(m, im.pixel_nm, min_nm2)
             if len(r):
                 parts.append(r.assign(image_id=image_id, slot=slot, check=name))
-        tifffile.imwrite(paths.results("errormaps", f"{image_id}_pred_{slot}.tif"), total, compression="zlib")
+        fname = f"{image_id}_pred_{slot}.tif"
+        tifffile.imwrite(out_dir / fname if out_dir else paths.results("errormaps", fname), total, compression="zlib")
     return parts
 
 
