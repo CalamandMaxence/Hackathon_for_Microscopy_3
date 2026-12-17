@@ -26,9 +26,9 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 from placenta_features import STEP
-from scipy import ndimage as ndi
 
 from hack.common import paths
+from hack.common.damage import damage
 from hack.common.io import dice, read_tiff
 from hack.common.roi import gt_rois, list_rois, load_roi
 from hack.features.placenta_image import gradient, image_features, texture
@@ -38,34 +38,6 @@ REFS = 2
 PASS = 0.8
 LEVELS = {"miss": (0.05, 0.15), "add": (0.05, 0.15), "erode": (2, 6), "dilate": (2, 6),
           "speckle": (0.02, 0.08), "shift": (4, 12)}
-PATCH, SPECK = 12, 2  # smoothing of the random noise, in voxels: size of the patches and of the specks
-CROSS = ndi.generate_binary_structure(2, 1)[None]  # in-plane only: the slices used are 8 voxels apart
-
-
-def noise_patches(where: np.ndarray, share: float, sigma: float, rng: np.random.Generator) -> np.ndarray:
-    """Random patches covering `share` of the True voxels of `where`."""
-    noise = ndi.gaussian_filter(rng.standard_normal(where.shape, dtype=np.float32), (0, sigma, sigma))
-    return where & (noise > np.quantile(noise[where], 1 - share))
-
-
-def damage(mask: np.ndarray, kind: str, level: float, rng: np.random.Generator) -> np.ndarray:
-    if kind == "miss":
-        return mask & ~noise_patches(mask, level, PATCH, rng)
-    if kind == "add":
-        return mask | noise_patches(~mask, level, PATCH, rng)
-    if kind == "erode":
-        return ndi.binary_erosion(mask, CROSS, iterations=level, border_value=1)
-    if kind == "dilate":
-        return ndi.binary_dilation(mask, CROSS, iterations=level)
-    if kind == "speckle":
-        return mask ^ noise_patches(np.ones_like(mask), level, SPECK, rng)
-    if kind == "shift":
-        dy, dx = rng.permutation([level, 0]) * rng.choice([-1, 1])
-        padded = np.pad(mask, ((0, 0), (level, level), (level, level)), mode="edge")
-        return padded[:, level + dy:level + dy + mask.shape[1], level + dx:level + dx + mask.shape[2]]
-    raise ValueError(f"unknown damage {kind!r}")
-
-
 def run(volume: str) -> list[dict]:
     roi = load_roi("placenta", volume)
     image = np.array(roi.image()[::STEP], dtype=np.float32)
