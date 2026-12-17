@@ -34,7 +34,8 @@ import pandas as pd
 import sklearn
 from sklearn.ensemble import HistGradientBoostingClassifier
 
-ID_COLUMNS = ("dataset", "volume", "group", "pred_id", "copy_id", "copy_kind", "damage", "level", "target")
+ID_COLUMNS = ("dataset", "volume", "group", "pred_id", "copy_id", "copy_kind", "damage", "level", "target",
+              "image_id", "image_change")  # the last two: which image version a copy was scored on (T031)
 
 DEFAULTS = {"max_depth": 2, "max_leaf_nodes": 6, "learning_rate": 0.05, "max_iter": 200, "min_samples_leaf": 20,
             "l2_regularization": 1.0}
