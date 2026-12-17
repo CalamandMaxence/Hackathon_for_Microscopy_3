@@ -11,4 +11,7 @@ Shared by both people. Changes here are small, in their own commit, and announce
   on copies, never on GT), `Combiner.score(rows)`, `save`/`load`, `split_columns`, `EqualRank` baseline.
   `combine_checks.py`: `group_cv`, `leave_kind_out`, `partial_dependence`, `importance`, `spectral_weights`,
   `fake_copies`. Tests: `uv run --with pytest pytest tests/test_combine.py`.
+- `damage.py`: `damage(label, kind, level, rng, pixel_nm=None)`, `misregister(...)`, `vary_image(image, kind, level, rng)`
+  and `KINDS[dataset]` (mild, strong levels), for the training copies (T015) and the damage tests. FIB-SEM damages
+  themselves stay in `hack.features.fibsem_damage`.
 Do not add subject-specific logic here; put it in an area folder.
