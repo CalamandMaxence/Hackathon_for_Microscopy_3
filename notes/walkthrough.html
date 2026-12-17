@@ -68,12 +68,12 @@ th{font-size:13px;color:var(--soft);font-weight:600}
 td:first-child{white-space:nowrap}
 code{font-size:.92em;overflow-wrap:anywhere}
 .bars{display:grid;gap:8px;margin-top:12px;max-width:900px}
-.br{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 92px;gap:10px;align-items:center;font-size:14px}
+.br{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 130px;gap:10px;align-items:center;font-size:14px}
 .trk{height:22px;position:relative;border-left:1px solid var(--line)}
 .trk i{position:absolute;left:0;height:9px;border-radius:0 4px 4px 0}
 .trk i.a{top:1px;background:var(--teal)}.trk i.b{top:12px;background:var(--amber)}
 .trk i.one{top:6px;height:10px;background:var(--teal)}
-.trk i.bad{background:var(--claret)}
+.fail{color:var(--claret);font-weight:700}
 .trk .m{position:absolute;top:-3px;bottom:-3px;border-left:2px dashed var(--soft)}
 .br span:last-child{font-variant-numeric:tabular-nums}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-top:10px}
@@ -86,7 +86,7 @@ code{font-size:.92em;overflow-wrap:anywhere}
 .qs{padding-left:20px}
 .qs li{margin-bottom:10px;max-width:80ch}
 .foot{font-size:14px;color:var(--soft)}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}.br{grid-template-columns:minmax(0,1fr) 80px}.br .trk{grid-column:1/-1;grid-row:2}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}.br{grid-template-columns:minmax(0,1fr) 120px}.br .trk{grid-column:1/-1;grid-row:2}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
@@ -293,7 +293,8 @@ code{font-size:.92em;overflow-wrap:anywhere}
 <h2>Step 2: the damage test, a feature must drop when we break the label</h2>
 <p>This is how a feature is judged without the truth. Take any prediction, break it in a known way (grow it, shrink it, cut a patch, add a blob, sprinkle speckle, slide it sideways), and recompute the feature. A good feature drops. One that stays put is blind to that error, and one that rises is dangerous. The pass rule was fixed before the run: it must drop in at least 80% of the broken copies.</p>
 <h3>Placenta, strong damage, share of copies where the feature dropped (T004, 36 predictions)</h3>
-<div class="legend"><span><i style="background:var(--teal)"></i>edge</span><span><i style="background:var(--amber)"></i>texture ratio</span><span><i style="background:var(--claret)"></i>below the pass line</span><span><i style="border-left:2px dashed var(--soft);width:2px;height:14px"></i>80% pass line</span></div>
+<p class="soft" style="margin:6px 0 0;font-size:15px">Two features, so two bars per damage: edge on top, texture ratio below. The numbers on the right read edge / texture.</p>
+<div class="legend"><span><i style="background:var(--teal)"></i>edge</span><span><i style="background:var(--amber)"></i>texture ratio</span><span><i style="border-left:2px dashed var(--soft);width:2px;height:14px"></i>80% pass line</span><span><b class="fail">fail</b>&nbsp;under 80%: the feature misses this damage too often</span></div>
 <div class="bars" id="dmg"></div>
 <p style="margin-top:14px">The edge feature passes all six damages. Texture fails three, and when the mask is too large it moves the wrong way, rising by 38% (median). Averaging the two would have rewarded masks that are too large, so sam made <code>edge</code> the placenta score and kept texture as a warning. The cryo-ET features passed the same kind of test in T010, and every FIB-SEM damage lowers at least one FIB-SEM feature (T011).</p>
 </div>
@@ -538,7 +539,7 @@ code{font-size:.92em;overflow-wrap:anywhere}
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const dmg=[["tissue patches missing",100,94],["tissue patches added",97,81],["boundary moved in 6 voxels",100,100],["boundary moved out 6 voxels",86,3],["speckle",100,50],["mask shifted 12 voxels",94,67]];
-document.getElementById("dmg").innerHTML=dmg.map(([n,e,t])=>`<div class="br"><span>${esc(n)}</span><span class="trk"><i class="a" style="width:${e}%"></i><i class="b${t<80?" bad":""}" style="width:${t}%"></i><span class="m" style="left:80%"></span></span><span>${e}% / ${t}%</span></div>`).join("");
+document.getElementById("dmg").innerHTML=dmg.map(([n,e,t])=>`<div class="br"><span>${esc(n)}</span><span class="trk"><i class="a" style="width:${e}%"></i><i class="b" style="width:${t}%"></i><span class="m" style="left:80%"></span></span><span>${e}%${e<80?' <b class="fail">fail</b>':''} / ${t}%${t<80?' <b class="fail">fail</b>':''}</span></div>`).join("");
 const r1=[["FIB-SEM",.98,.86],["cryo-ET",.96,.66],["placenta",.94,.67]];
 document.getElementById("r1").innerHTML=r1.map(([n,a,b])=>`<div class="br"><span>${n}</span><span class="trk"><i class="a" style="width:${a*100}%"></i><i class="b" style="width:${b*100}%"></i><span class="m" style="left:50%"></span></span><span>${a.toFixed(2)} / ${b.toFixed(2)}</span></div>`).join("");
 const r2=[["FIB-SEM",.90,.63],["cryo-ET",.82,.67],["placenta",.84,.81]];
