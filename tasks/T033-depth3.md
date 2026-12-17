@@ -2,7 +2,7 @@
 id: T033
 title: "Combiner depth 3 and the comparison of all variants, then the key once"
 owner: max
-status: doing
+status: done
 branch: max/T033-depth3
 depends: [T013, T031]
 ---
