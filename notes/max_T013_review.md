@@ -94,6 +94,12 @@ Cryo-ET:
 - Missed regions 0.71 seen, 0.62 unseen; shifted labels 0.78 -> 0.65; wrong image 0.99 -> 0.81 when held out.
 - The score rests on `thickness`, then `precision` and fragment share.
 
+Missing columns (T015): `fibsem_copies.parquet` lacks the 7 image context columns main added in 46a16e0 (`ctx_snr`,
+`ctx_sharp`, `ctx_drift`, `ctx_dark`, `ctx_bright`, `ctx_split`, `ctx_saturated`). The model simply does not use
+them, and scoring is unaffected (extra columns are ignored). Recommendation: no re-run before the review. These
+columns describe exactly what the image-only copies change, so they would make the blur tell easier to learn, not
+harder. Decide in the review whether they are wanted at all.
+
 All three: the spectral cross-check disagrees with the trained order (rho -0.27, -0.56, -0.80). It follows the
 redundant count features, so it is a weak check here.
 
